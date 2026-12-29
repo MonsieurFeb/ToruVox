@@ -2,6 +2,26 @@
 .godot/
 /android/
 *.cs.uid
+# Локальные переопределения настроек проекта и логи
+override.cfg
+*.log
+
+# Готовые билды
+builds/
+export/
+*.exe
+*.apk
+*.aab
+*.pck
+
+# C# / .NET / IDE
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.sln.iml
 
 # Локальные правила и память ИИ-агентов
 *.rooignore
