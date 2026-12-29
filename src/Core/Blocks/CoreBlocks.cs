@@ -1,0 +1,23 @@
+using System;
+using ToruVox.Core.Registries;
+using ToruVox.Core.Blocks;
+
+namespace ToruVox.Core.Blocks
+{
+    public static class CoreBlocks
+    {
+        public const string AirId = "core:air";
+        public const uint AirRuntimeId = 0;
+
+        public static void Register(Registry<BlockDefinition> blockRegistry)
+        {
+            var airBlock = new BlockDefinition(AirId, false, false);
+            uint runtimeId = blockRegistry.Register(AirId, airBlock);
+            
+            if (runtimeId != AirRuntimeId)
+            {
+                throw new InvalidOperationException($"Air block must have runtime ID {AirRuntimeId}, but got {runtimeId}");
+            }
+        }
+    }
+}

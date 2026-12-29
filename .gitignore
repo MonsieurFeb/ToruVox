@@ -7,6 +7,7 @@ override.cfg
 *.log
 
 # Готовые билды
+src/Client/mods/
 builds/
 export/
 *.exe

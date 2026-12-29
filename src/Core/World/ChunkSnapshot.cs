@@ -1,0 +1,56 @@
+using System;
+using System.Buffers;
+using ToruVox.Core.Math;
+
+namespace ToruVox.Core.World
+{
+    public sealed class ChunkSnapshot : IDisposable
+    {
+        public const int PaddedSize = 18;
+        public const int PaddedVolume = 5832;
+
+        public ChunkCoord3D Coord { get; }
+        public uint[] PaddedBlocks { get; }
+
+        private bool _disposed = false;
+
+        public ChunkSnapshot(ChunkCoord3D coord)
+        {
+            Coord = coord;
+            PaddedBlocks = ArrayPool<uint>.Shared.Rent(PaddedVolume);
+            Array.Clear(PaddedBlocks, 0, PaddedVolume);
+        }
+
+        public uint GetVoxel(int px, int py, int pz)
+        {
+            // Координаты 0..17, центр чанка 1..16
+            int index = (py * PaddedSize * PaddedSize) + (pz * PaddedSize) + px;
+            return PaddedBlocks[index];
+        }
+
+        public void SetVoxel(int px, int py, int pz, uint voxel)
+        {
+            // Координаты 0..17, центр чанка 1..16
+            int index = (py * PaddedSize * PaddedSize) + (pz * PaddedSize) + px;
+            PaddedBlocks[index] = voxel;
+        }
+
+        public void Dispose()
+        {
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        private void Dispose(bool disposing)
+        {
+            if (!_disposed && disposing)
+            {
+                if (PaddedBlocks != null)
+                {
+                    ArrayPool<uint>.Shared.Return(PaddedBlocks);
+                    _disposed = true;
+                }
+            }
+        }
+    }
+}

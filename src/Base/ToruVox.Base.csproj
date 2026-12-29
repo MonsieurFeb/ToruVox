@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\ToruVox.Core.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="module.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <Target Name="CopyModToClient" AfterTargets="Build">
+    <MakeDir Directories="$(ProjectDir)..\Client\mods\base\" />
+    <Copy SourceFiles="$(TargetDir)ToruVox.Base.dll;$(TargetDir)ToruVox.Base.pdb;$(ProjectDir)module.json" DestinationFolder="$(ProjectDir)..\Client\mods\base\" OverwriteReadOnlyFiles="true" />
+  </Target>
+
+
+</Project>
