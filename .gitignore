@@ -1,0 +1,12 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+*.cs.uid
+
+# Локальные правила и память ИИ-агентов
+*.rooignore
+*.zooignore
+.zoo/
+.roo/
+.continue/
+.clinerules
