@@ -3,6 +3,7 @@ using ToruVox.Core.Math;
 
 namespace ToruVox.Client.Render;
 
+// Camera-origin world offset (double -> float) preventing precision jitter at large coordinates
 public sealed class CameraRelativeRoot
 {
     public WorldEntityPos CameraWorldPos { get; private set; }

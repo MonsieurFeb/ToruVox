@@ -4,6 +4,7 @@ using ToruVox.Core.Math;
 
 namespace ToruVox.Core.World
 {
+    // 16x16x16 cubic voxel storage using bit-packed uint (RuntimeId + metadata)
     public sealed class Chunk3D
     {
         public const int Size = 16;

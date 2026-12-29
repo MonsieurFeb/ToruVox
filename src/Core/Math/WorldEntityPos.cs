@@ -3,6 +3,7 @@ using System.Numerics;
 
 namespace ToruVox.Core.Math
 {
+    // Double-precision (double) world entity coordinates with relative float conversion
     public readonly record struct WorldEntityPos(double X, double Y, double Z)
     {
         public static WorldEntityPos operator +(WorldEntityPos a, WorldEntityPos b) => new WorldEntityPos(a.X + b.X, a.Y + b.Y, a.Z + b.Z);

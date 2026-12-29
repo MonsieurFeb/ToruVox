@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace ToruVox.Core.Math
 {
+    // 3D cubic chunk coordinates (Cx, Cy, Cz) with 6- and 26-neighbor lookup
     public readonly record struct ChunkCoord3D(int Cx, int Cy, int Cz)
     {
         public IEnumerable<ChunkCoord3D> GetFaceNeighbors()

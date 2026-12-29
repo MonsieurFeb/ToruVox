@@ -2,6 +2,7 @@ using System;
 
 namespace ToruVox.Core.Blocks
 {
+    // Immutable block metadata: ID, solidity, opacity, and 6-face texture keys
     public sealed class BlockDefinition
     {
         public string Id { get; init; } = string.Empty;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace ToruVox.Core.Registries
 {
+    // Maps string keys (namespace:id) to sequential uint runtime IDs
     public sealed class Registry<T> where T : class
     {
         private readonly Dictionary<string, uint> _keyToRuntimeId = new();

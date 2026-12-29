@@ -8,6 +8,7 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Core.API
 {
+    // Server-to-client world state notifications
     public interface ISessionEvent { }
     
     public sealed record PlayerStateEvent(WorldEntityPos Position, float Yaw, float Pitch, bool IsFlying) : ISessionEvent;

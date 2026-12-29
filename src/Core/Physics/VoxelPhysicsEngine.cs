@@ -6,6 +6,7 @@ using ToruVox.Core.Blocks;
 
 namespace ToruVox.Core.Physics
 {
+    // Player AABB voxel collision checks and integer 3D DDA raycasting
     public static class VoxelPhysicsEngine
     {
         public const double PlayerWidth = 0.6;

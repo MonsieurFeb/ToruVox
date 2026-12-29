@@ -2,6 +2,7 @@ using Godot;
 
 namespace ToruVox.Client.UI;
 
+// Factory for sharp-edged pixel-art Godot Control and StyleBoxFlat widgets
 public static class UIBuilder
 {
     public static StyleBoxFlat CreatePixelPanelStyle(Color bg, Color border, int borderWidth = 2, int padH = 8, int padV = 6)

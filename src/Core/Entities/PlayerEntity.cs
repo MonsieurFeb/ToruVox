@@ -2,6 +2,7 @@ using ToruVox.Core.Math;
 
 namespace ToruVox.Core.Entities
 {
+    // Server-side player state: world position, look angles (Yaw, Pitch), and flight flag
     public sealed class PlayerEntity
     {
         public int Id { get; init; }

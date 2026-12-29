@@ -10,6 +10,7 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Client.Player;
 
+// Handles camera look, movement, flight, slot selection, and block breaking/placing
 public partial class ClientPlayerController : Node3D
 {
     public WorldEntityPos WorldPosition { get; private set; }

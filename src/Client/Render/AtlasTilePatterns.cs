@@ -3,6 +3,7 @@ using Godot;
 
 namespace ToruVox.Client.Render;
 
+// Procedural 16x16 pixel-art pattern drawer for atlas tiles
 public static class AtlasTilePatterns
 {
     public const int TileSize = 16;

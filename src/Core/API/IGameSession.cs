@@ -8,6 +8,7 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Core.API
 {
+    // Simulation boundary interface for sending commands and polling events/snapshots
     public interface IGameSession : IDisposable
     {
         void Start();

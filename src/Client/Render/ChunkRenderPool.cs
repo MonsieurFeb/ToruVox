@@ -7,6 +7,7 @@ using ToruVox.Core.Math;
 
 namespace ToruVox.Client.Render
 {
+    // Object pool of RenderingServer mesh/instance RIDs with custom atlas and fog shader
     public sealed class ChunkRenderPool : IDisposable
     {
         private readonly Rid _scenarioRid;

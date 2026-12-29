@@ -3,6 +3,7 @@ using ToruVox.Core.Math;
 
 namespace ToruVox.Core.World
 {
+    // Vertical (Cx, Cz) column storing the 16x16 terrain surface height map
     public sealed class ChunkColumn
     {
         public int Cx { get; }

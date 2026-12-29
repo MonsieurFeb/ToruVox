@@ -4,6 +4,7 @@ using System.Runtime.Loader;
 
 namespace ToruVox.Core.Modding;
 
+// Loaded mod container holding manifest, Assembly, and entry point instances
 public sealed class LoadedModule
 {
     public ModuleManifest Manifest { get; }
@@ -24,6 +25,7 @@ public sealed class LoadedModule
     }
 }
 
+// Discovers mods/, resolves dependency order (Kahn's algorithm), and loads assemblies via AssemblyLoadContext
 public static class ModuleLoader
 {
     public static IReadOnlyList<LoadedModule> LoadAll(string modsRootDirectory)

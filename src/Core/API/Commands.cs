@@ -8,6 +8,7 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Core.API
 {
+    // Client-to-server input commands
     public interface IClientCommand { }
     
     public sealed record MovePlayerCommand(WorldEntityPos TargetPosition, float Yaw, float Pitch) : IClientCommand;

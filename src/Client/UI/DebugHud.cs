@@ -3,6 +3,7 @@ using ToruVox.Core.Math;
 
 namespace ToruVox.Client.UI;
 
+// Minimal pixel-art HUD displaying crosshair, coordinates, chunk, FPS, flight state, and active block
 public partial class DebugHud : CanvasLayer
 {
     private Control _root = null!;

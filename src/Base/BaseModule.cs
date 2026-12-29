@@ -5,6 +5,7 @@ using ToruVox.Core.API;
 
 namespace ToruVox.Base;
 
+// Entry point for the base content module
 public sealed class BaseModule : IGameModule
 {
     public string ModuleId => "base";

@@ -7,6 +7,7 @@ using ToruVox.Core.Blocks;
 
 namespace ToruVox.Base.Generation
 {
+    // Noise-based terrain generator producing hills, caves, ores, and trees
     public sealed class BasicTerrainGenerator : IWorldGenerator
     {
         public string Id => "base:default";

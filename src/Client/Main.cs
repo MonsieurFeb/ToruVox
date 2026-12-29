@@ -18,6 +18,7 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Client;
 
+// Entry scene orchestrating mod loading, LocalGameSession, background meshing, and frame updates
 public partial class Main : Node3D
 {
     private LocalGameSession _session = null!;

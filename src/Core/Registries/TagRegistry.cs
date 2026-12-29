@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace ToruVox.Core.Registries
 {
+    // Groups string keys under shared semantic tags (e.g., core:logs)
     public sealed class TagRegistry
     {
         private readonly Dictionary<string, HashSet<string>> _tags = new();

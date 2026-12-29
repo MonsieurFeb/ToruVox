@@ -10,6 +10,7 @@ using ToruVox.Core.Blocks;
 
 namespace ToruVox.Core.API
 {
+    // Contract for procedural column heightmap and cubic chunk generation
     public interface IWorldGenerator
     {
         string Id { get; }

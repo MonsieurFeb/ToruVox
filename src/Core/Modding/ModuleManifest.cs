@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace ToruVox.Core.Modding;
 
+// Deserialized module.json metadata and dependency declarations
 public sealed class ModuleManifest
 {
     public string Id { get; set; } = string.Empty;

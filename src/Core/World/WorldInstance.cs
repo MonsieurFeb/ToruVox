@@ -7,6 +7,7 @@ using ToruVox.Core.Registries;
 
 namespace ToruVox.Core.World
 {
+    // Thread-safe container of loaded columns and cubic chunks with voxel read/write
     public sealed class WorldInstance
     {
         public int Seed { get; }

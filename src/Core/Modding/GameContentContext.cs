@@ -3,6 +3,7 @@ using ToruVox.Core.Blocks;
 
 namespace ToruVox.Core.Modding;
 
+// Shared registries passed to modules during content initialization
 public sealed class GameContentContext
 {
     public Registry<BlockDefinition> Blocks { get; }

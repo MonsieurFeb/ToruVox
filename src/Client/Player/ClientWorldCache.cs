@@ -4,6 +4,7 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Client.Player;
 
+// Client-side voxel cache of loaded chunks for instant raycasting and collision
 public sealed class ClientWorldCache
 {
     private readonly Dictionary<ChunkCoord3D, uint[]> _chunks = new();

@@ -3,6 +3,7 @@ using System;
 
 namespace ToruVox.Client.Render
 {
+    // Unpacked vertex, UV, color, and index arrays ready for RenderingServer
     public sealed class ChunkMeshBuffers
     {
         public bool IsEmpty => Indices == null || Indices.Length == 0;

@@ -3,6 +3,7 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Client.Render;
 
+// 3D greedy mesher merging adjacent coplanar voxel faces into optimized quads
 public static class GreedyMesher3D
 {
     public static ChunkMeshBuffers BuildOpaqueMesh(ChunkSnapshot snapshot, BlockVisualRegistry visuals)

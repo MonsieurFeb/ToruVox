@@ -5,6 +5,7 @@ using System.Collections.Generic;
 
 namespace ToruVox.Base.Blocks;
 
+// Registers standard terrain, wood, stone, ore, workbench, and glass blocks
 public static class BaseBlocks
 {
     public const string Grass = "base:grass";

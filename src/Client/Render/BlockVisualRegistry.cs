@@ -4,6 +4,7 @@ using ToruVox.Core.Registries;
 
 namespace ToruVox.Client.Render;
 
+// Client lookup cache for block opacity and per-face atlas slot indices
 public readonly record struct BlockVisualData(bool IsOpaque, int TexPosX, int TexNegX, int TexPosY, int TexNegY, int TexPosZ, int TexNegZ);
 
 public sealed class BlockVisualRegistry

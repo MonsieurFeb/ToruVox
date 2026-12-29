@@ -4,6 +4,7 @@ using ToruVox.Core.Math;
 
 namespace ToruVox.Core.World
 {
+    // Thread-safe 18x18x18 chunk copy with 1-voxel neighbor border for background meshing
     public sealed class ChunkSnapshot : IDisposable
     {
         public const int PaddedSize = 18;

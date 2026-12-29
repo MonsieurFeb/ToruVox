@@ -3,6 +3,7 @@ using Godot;
 
 namespace ToruVox.Client.Render;
 
+// Bit-packs quad vertices into uint and unpacks them into Godot mesh arrays
 public static class GreedyQuadPacker
 {
     public static void AppendQuad(

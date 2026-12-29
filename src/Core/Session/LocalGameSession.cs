@@ -10,6 +10,7 @@ using ToruVox.Core.Registries;
 
 namespace ToruVox.Core.Session
 {
+    // Threaded 20 TPS local simulation loop handling commands, chunk streaming, and unloading
     public sealed class LocalGameSession : IGameSession
     {
         public WorldInstance World { get; }

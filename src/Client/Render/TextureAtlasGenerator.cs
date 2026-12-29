@@ -5,6 +5,7 @@ using ToruVox.Core.Registries;
 
 namespace ToruVox.Client.Render;
 
+// Builds the dynamic 16x16 tile texture atlas from registered BlockDefinition keys
 public static class TextureAtlasGenerator
 {
     public const int TileSize = 16;

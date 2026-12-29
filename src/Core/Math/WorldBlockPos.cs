@@ -2,6 +2,7 @@ using System;
 
 namespace ToruVox.Core.Math
 {
+    // 64-bit integer world block coordinates (long) with chunk and local (0..15) mapping
     public readonly record struct WorldBlockPos(long X, long Y, long Z)
     {
         public ChunkCoord3D ChunkCoord => new ChunkCoord3D(
