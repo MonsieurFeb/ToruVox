@@ -120,24 +120,31 @@ namespace ToruVox
         public List<Vector2I> ProcessDirtGrowQueue(double nowSeconds)
         {
             List<Vector2I> dirtyChunks = new List<Vector2I>();
-            
+            if (_dirtGrowQueue.Count == 0) return dirtyChunks;
+
+            List<Vector3I> expired = null;
             foreach (var kvp in _dirtGrowQueue)
             {
                 if (nowSeconds >= kvp.Value)
                 {
-                    Vector3I pos = kvp.Key;
-                    byte blockId = GetVoxel(pos.X, pos.Y, pos.Z);
-                    
-                    if (ItemRegistry.BaseBlockId(blockId) == 2 && GetVoxel(pos.X, pos.Y + 1, pos.Z) == 0)
-                    {
-                        List<Vector2I> chunks = SetVoxel(pos.X, pos.Y, pos.Z, ItemRegistry.PackVoxel(1)); // Grass block
-                        dirtyChunks.AddRange(chunks);
-                    }
-                    
-                    _dirtGrowQueue.Remove(pos);
+                    expired ??= new List<Vector3I>();
+                    expired.Add(kvp.Key);
                 }
             }
-            
+
+            if (expired != null)
+            {
+                foreach (var pos in expired)
+                {
+                    _dirtGrowQueue.Remove(pos);
+                    byte blockId = GetVoxel(pos.X, pos.Y, pos.Z);
+                    if (ItemRegistry.BaseBlockId(blockId) == 2 && GetVoxel(pos.X, pos.Y + 1, pos.Z) == 0)
+                    {
+                        dirtyChunks.AddRange(SetVoxel(pos.X, pos.Y, pos.Z, ItemRegistry.PackVoxel(1)));
+                    }
+                }
+            }
+
             return dirtyChunks;
         }
 

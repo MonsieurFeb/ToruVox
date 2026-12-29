@@ -18,82 +18,105 @@ namespace ToruVox
         private GameModals _modals;
 
         private int _worldGenId = 0;
-        //private HashSet<Vector2I> _inFlightChunks = new HashSet<Vector2I>();
         private readonly ConcurrentDictionary<Vector2I, byte> _inFlightChunks = new ConcurrentDictionary<Vector2I, byte>();
-
-        private ConcurrentQueue<(int GenId, Vector2I Coord, ChunkMeshBuffers Solid, ChunkMeshBuffers Glass)> _completedQueue =
+        private readonly ConcurrentQueue<(int GenId, Vector2I Coord, ChunkMeshBuffers Solid, ChunkMeshBuffers Glass)> _completedQueue =
             new ConcurrentQueue<(int GenId, Vector2I Coord, ChunkMeshBuffers Solid, ChunkMeshBuffers Glass)>();
 
         public override void _Ready()
         {
-            // Create WorldEnvironment
             var worldEnv = new WorldEnvironment();
-            var env = new Godot.Environment();
-            env.BackgroundMode = Godot.Environment.BGMode.Color;
-            env.BackgroundColor = new Color(0.529f, 0.808f, 0.922f);
-            env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
-            env.AmbientLightColor = Colors.White;
-            env.AmbientLightEnergy = 1.0f;
-            
-            var directionalLight = new DirectionalLight3D();
-            directionalLight.RotationDegrees = new Vector3(-45f, 30f, 0f);
-            
+            var env = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = new Color(0.529f, 0.808f, 0.922f),
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = Colors.White,
+                AmbientLightEnergy = 1.0f
+            };
             worldEnv.Environment = env;
             AddChild(worldEnv);
+
+            var directionalLight = new DirectionalLight3D
+            {
+                RotationDegrees = new Vector3(-45f, 30f, 0f)
+            };
             AddChild(directionalLight);
 
-            // Initialize components
-            _worldData = new VoxelWorldData();
-            _worldData.WorldSeed = (int)GD.Randf() * 1000000; // Random seed
-            
+            var atlas = TextureAtlasGenerator.Generate();
+
+            _worldData = new VoxelWorldData
+            {
+                WorldSeed = (int)(GD.Randi() % 1000000)
+            };
+
             _inventory = new InventorySystem();
             _inventory.ResetDefaultInventory();
-            
-            _renderPool = new ChunkRenderPool(GetWorld3D().Scenario, TextureAtlasGenerator.Generate().AtlasTexture);
-            
+
+            _renderPool = new ChunkRenderPool(GetWorld3D().Scenario, atlas.AtlasTexture);
+
             _player = new PlayerController();
             _hud = new GameHud();
             _modals = new GameModals();
-            
+
+            // Обёртка CanvasLayer с Layer = 2, чтобы модальные окна были поверх HUD
+            var modalLayer = new CanvasLayer { Layer = 2 };
+            modalLayer.AddChild(_modals);
+
             AddChild(_player);
             AddChild(_hud);
-            AddChild(_modals);
-            
-            // Initialize components
-            _player.Initialize(_worldData, _inventory, TextureAtlasGenerator.Generate().AtlasTexture);
-            _hud.Initialize(_inventory, _player, TextureAtlasGenerator.Generate().ItemIcons);
-            _modals.Initialize(_inventory, TextureAtlasGenerator.Generate().ItemIcons, _worldData,
+            AddChild(modalLayer);
+
+            _player.Initialize(_worldData, _inventory, atlas.AtlasTexture);
+            _hud.Initialize(_inventory, _player, atlas.ItemIcons);
+            _modals.Initialize(_inventory, atlas.ItemIcons, _worldData,
                 () => _player.GlobalPosition,
                 () => _player.Yaw,
                 () => _player.Pitch);
-            
-            // Connect events
+
             _hud.OnPlayPressed += () =>
             {
                 _player.IsPlaying = true;
+                _hud.SetHudControlsEnabled(true);
                 _player.SetMouseCaptured(true);
             };
-            
+
             _hud.OnOpenInventoryPressed += () =>
             {
-                _modals.OpenModal(ModalMode.Craft);
+                if (_modals.IsOpen) _modals.Close(true);
+                else
+                {
+                    _player.IsModalOpen = true;
+                    _player.SetMouseCaptured(false);
+                    _modals.OpenModal(ModalMode.Craft, false);
+                }
             };
-            
+
             _hud.OnOpenSaveModalPressed += () =>
             {
-                _modals.OpenModal(ModalMode.Save);
+                if (_modals.IsOpen) _modals.Close(true);
+                else
+                {
+                    _player.IsModalOpen = true;
+                    _player.SetMouseCaptured(false);
+                    _modals.OpenModal(ModalMode.Save);
+                }
             };
-            
+
             _hud.OnNewWorldPressed += () =>
             {
-                ResetWorldState(TerrainGenerator.GetSpawnCoords(_worldData.WorldSeed), 0f, 0f);
+                _worldData.WorldSeed = (int)(GD.Randi() % 1000000);
+                _worldData.ModifiedBlocks.Clear();
+                _inventory.ResetDefaultInventory();
+                ResetWorldState(TerrainGenerator.GetSpawnCoords(_worldData.WorldSeed), 0f, 0f, autoStart: true);
             };
-            
+
             _player.OnRequestOpenModal += (bool useWorkbench) =>
             {
-                _modals.OpenModal(ModalMode.Craft, useWorkbench);
+                _player.IsModalOpen = true;
+                _player.SetMouseCaptured(false);
+                _modals.OpenModal(useWorkbench ? ModalMode.Furnace : ModalMode.Craft, useWorkbench);
             };
-            
+
             _player.OnChunksModified += (List<Vector2I> chunks) =>
             {
                 foreach (var chunk in chunks)
@@ -101,146 +124,141 @@ namespace ToruVox
                     EnqueueChunkBuild(chunk);
                 }
             };
-            
+
             _modals.OnModalClosed += (bool relockMouse) =>
             {
-                if (relockMouse)
+                _player.IsModalOpen = false;
+                if (relockMouse && _player.IsPlaying)
                 {
                     _player.SetMouseCaptured(true);
                 }
             };
-            
+
             _modals.OnWorldLoaded += (WorldLoadResult result) =>
             {
-                ResetWorldState(result.PlayerPosition, result.Yaw, result.Pitch);
+                ResetWorldState(result.PlayerPosition, result.Yaw, result.Pitch, autoStart: true);
             };
-            
-            // Reset world state
-            ResetWorldState(TerrainGenerator.GetSpawnCoords(_worldData.WorldSeed), 0f, 0f);
+
+            ResetWorldState(TerrainGenerator.GetSpawnCoords(_worldData.WorldSeed), 0f, 0f, autoStart: false);
         }
 
-        private void ResetWorldState(Vector3 spawnPos, float yaw, float pitch)
+        private void ResetWorldState(Vector3 spawnPos, float yaw, float pitch, bool autoStart)
         {
             _worldGenId++;
             _worldData.ClearAll();
-            
+
             _player.SetPositionAndRotation(spawnPos, yaw, pitch);
-            _player.IsPlaying = false;
-            _player.SetMouseCaptured(false);
-            
-            // Clear all chunks
+            _player.IsPlaying = autoStart;
+            _player.IsModalOpen = false;
+            _player.SetMouseCaptured(autoStart);
+            _hud.SetHudControlsEnabled(autoStart);
+
             _renderPool.ReleaseAllChunks();
             _inFlightChunks.Clear();
-            
-            // Generate initial chunks around spawn
-            var playerChunkCoord = new Vector2I(
-                (int)Math.Floor(spawnPos.X / ItemRegistry.ChunkSize),
-                (int)Math.Floor(spawnPos.Z / ItemRegistry.ChunkSize)
-            );
-            
-            for (int x = -ItemRegistry.RenderDistance; x <= ItemRegistry.RenderDistance; x++)
-            {
-                for (int z = -ItemRegistry.RenderDistance; z <= ItemRegistry.RenderDistance; z++)
-                {
-                    var coord = new Vector2I(playerChunkCoord.X + x, playerChunkCoord.Y + z);
-                    EnqueueChunkBuild(coord);
-                }
-            }
+            while (_completedQueue.TryDequeue(out _)) { }
+
+            UpdateChunksAroundPlayer();
         }
 
         private void EnqueueChunkBuild(Vector2I coord)
         {
-            if (!_inFlightChunks.TryAdd(coord, 0)) return;
+            if (!_inFlightChunks.TryAdd(coord, 0))
+                return;
 
-            _inFlightChunks.TryAdd(coord, 0);
-            
+            int genId = _worldGenId;
+            int seed = _worldData.WorldSeed;
+
             Task.Run(() =>
             {
-                // Generate voxels if missing
-                if (!_worldData.ChunkVoxels.ContainsKey(coord))
+                try
                 {
-                    var voxels = TerrainGenerator.GenerateChunkVoxels(
-                        coord.X, 
-                        coord.Y, 
-                        _worldData.WorldSeed, 
-                        _worldData.ModifiedBlocks
-                    );
-                    _worldData.ChunkVoxels[coord] = voxels;
+                    if (!_worldData.ChunkVoxels.TryGetValue(coord, out var voxels))
+                    {
+                        voxels = TerrainGenerator.GenerateChunkVoxels(
+                            coord.X,
+                            coord.Y,
+                            seed,
+                            _worldData.ModifiedBlocks
+                        );
+                        _worldData.ChunkVoxels[coord] = voxels;
+                    }
+
+                    var neighbors = new ChunkNeighbors();
+                    if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X - 1, coord.Y), out var nx))
+                        neighbors.Nx = nx;
+                    if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X + 1, coord.Y), out var px))
+                        neighbors.Px = px;
+                    if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X, coord.Y - 1), out var nz))
+                        neighbors.Nz = nz;
+                    if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X, coord.Y + 1), out var pz))
+                        neighbors.Pz = pz;
+
+                    var solid = ChunkMesher.BuildPass(voxels, neighbors, false);
+                    var glass = ChunkMesher.BuildPass(voxels, neighbors, true);
+
+                    _completedQueue.Enqueue((genId, coord, solid, glass));
                 }
-
-                // Build neighbors
-                var neighbors = new ChunkNeighbors();
-                if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X - 1, coord.Y), out var nx))
-                    neighbors.Nx = nx;
-                if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X + 1, coord.Y), out var px))
-                    neighbors.Px = px;
-                if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X, coord.Y - 1), out var nz))
-                    neighbors.Nz = nz;
-                if (_worldData.ChunkVoxels.TryGetValue(new Vector2I(coord.X, coord.Y + 1), out var pz))
-                    neighbors.Pz = pz;
-
-                // Build solid and glass meshes
-                var solid = ChunkMesher.BuildPass(_worldData.ChunkVoxels[coord], neighbors, false);
-                var glass = ChunkMesher.BuildPass(_worldData.ChunkVoxels[coord], neighbors, true);
-
-                // Enqueue result
-                _completedQueue.Enqueue((_worldGenId, coord, solid, glass));
-                
-                // Remove from in-flight chunks
-                _inFlightChunks.TryRemove(coord, out _);
+                catch (Exception ex)
+                {
+                    GD.PrintErr($"Chunk task failed for {coord}: {ex}");
+                }
+                finally
+                {
+                    _inFlightChunks.TryRemove(coord, out _);
+                }
             });
         }
 
         private void UpdateChunksAroundPlayer()
         {
             var playerChunkCoord = new Vector2I(
-                (int)Math.Floor(_player.GlobalPosition.X / ItemRegistry.ChunkSize),
-                (int)Math.Floor(_player.GlobalPosition.Z / ItemRegistry.ChunkSize)
+                Mathf.FloorToInt(_player.GlobalPosition.X / ItemRegistry.ChunkSize),
+                Mathf.FloorToInt(_player.GlobalPosition.Z / ItemRegistry.ChunkSize)
             );
 
-            // Schedule chunks within render distance
-            var toProcess = new HashSet<Vector2I>();
-            for (int x = -ItemRegistry.RenderDistance; x <= ItemRegistry.RenderDistance; x++)
+            var needed = new HashSet<Vector2I>();
+            var toGenerate = new List<(Vector2I coord, int distSq)>();
+
+            for (int dx = -ItemRegistry.RenderDistance; dx <= ItemRegistry.RenderDistance; dx++)
             {
-                for (int z = -ItemRegistry.RenderDistance; z <= ItemRegistry.RenderDistance; z++)
+                for (int dz = -ItemRegistry.RenderDistance; dz <= ItemRegistry.RenderDistance; dz++)
                 {
-                    var coord = new Vector2I(playerChunkCoord.X + x, playerChunkCoord.Y + z);
-                    toProcess.Add(coord);
+                    int distSq = dx * dx + dz * dz;
+                    if (distSq <= ItemRegistry.RenderDistance * ItemRegistry.RenderDistance + 2)
+                    {
+                        var coord = new Vector2I(playerChunkCoord.X + dx, playerChunkCoord.Y + dz);
+                        needed.Add(coord);
+
+                        // Ставим в очередь ТОЛЬКО если чанка ещё нет в памяти и он не строится прямо сейчас
+                        if (!_worldData.ChunkVoxels.ContainsKey(coord) && !_inFlightChunks.ContainsKey(coord))
+                        {
+                            toGenerate.Add((coord, distSq));
+                        }
+                    }
                 }
             }
 
-            // Remove chunks outside render distance
-            var chunksToRemove = new List<Vector2I>();
-            foreach (var chunk in _inFlightChunks.Keys)
+            toGenerate.Sort((a, b) => a.distSq.CompareTo(b.distSq));
+            foreach (var item in toGenerate)
             {
-                if (!toProcess.Contains(chunk))
-                {
-                    chunksToRemove.Add(chunk);
-                }
+                EnqueueChunkBuild(item.coord);
             }
 
-            foreach (var chunk in chunksToRemove)
+            // Выгружаем далёкие чанки
+            foreach (var existing in _worldData.ChunkVoxels.Keys)
             {
-                _inFlightChunks.TryRemove(chunk, out _);
-                _renderPool.ReleaseChunk(chunk);
-                _worldData.ChunkVoxels.TryRemove(chunk, out _);
-            }
-
-            // Enqueue new chunks
-            foreach (var coord in toProcess)
-            {
-                if (!_inFlightChunks.ContainsKey(coord))
+                if (!needed.Contains(existing))
                 {
-                    EnqueueChunkBuild(coord);
+                    _renderPool.ReleaseChunk(existing);
+                    _worldData.ChunkVoxels.TryRemove(existing, out _);
                 }
             }
         }
 
         public override void _Process(double delta)
         {
-            // Drain completed queue for up to 5.5ms
             var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 5.5 && _completedQueue.TryDequeue(out var item))
+            while (sw.Elapsed.TotalMilliseconds < 5.5 && _completedQueue.TryDequeue(out var item))
             {
                 if (item.GenId == _worldGenId)
                 {
@@ -248,15 +266,12 @@ namespace ToruVox
                 }
             }
 
-            // Update clouds
             _renderPool.UpdateClouds((float)delta, _player.GlobalPosition);
 
-            // Update chunks around player and dirt growth
             if (_player.IsPlaying && !_modals.IsOpen)
             {
                 UpdateChunksAroundPlayer();
 
-                // Process dirt grow queue
                 var dirtGrowQueue = _worldData.ProcessDirtGrowQueue(Time.GetTicksMsec() / 1000.0);
                 foreach (var chunk in dirtGrowQueue)
                 {
@@ -264,13 +279,34 @@ namespace ToruVox
                 }
             }
 
-            // Update HUD stats
             _hud.UpdateStats(_player.GlobalPosition, (int)Engine.GetFramesPerSecond());
         }
 
         public override void _ExitTree()
         {
             _renderPool?.Dispose();
+        }
+
+        public override void _UnhandledInput(InputEvent @event)
+        {
+            if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo && keyEvent.Keycode == Key.Escape)
+            {
+                if (_modals != null && _modals.IsOpen)
+                {
+                    _modals.Close(true);
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+
+                if (_player != null && _hud != null)
+                {
+                    bool resume = !_player.IsPlaying;
+                    _player.IsPlaying = resume;
+                    _hud.SetHudControlsEnabled(resume);
+                    _player.SetMouseCaptured(resume);
+                    GetViewport().SetInputAsHandled();
+                }
+            }
         }
     }
 }

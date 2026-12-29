@@ -154,9 +154,11 @@ namespace ToruVox
                             atlasImg.SetPixel(ox + x, oy + y, color);
                         }
                         // Set alpha to 0.45 for the shadow pixel
+                        var existingPixel = atlasImg.GetPixel(ox + x, oy + height);
                         var shadowColorValue = new Color("#4d321d");
                         shadowColorValue.A = 0.45f;
-                        atlasImg.SetPixel(ox + x, oy + height, shadowColorValue);
+                        atlasImg.SetPixel(ox + x, oy + height, existingPixel.Blend(shadowColorValue));
+
                     }
                 }
                 else if (mode == "logSide")
@@ -321,7 +323,7 @@ namespace ToruVox
                             atlasImg.SetPixel(ox + x, oy + y, new Color(0, 0, 0, 0));
                         }
                     }
-                    blit(ox, oy, new Color[] { new Color("#e0f2fe"), new Color("#7dd3fc"), new Color(224,242,254,(float)0.22), new Color(255,255,255,(float)0.85) }, "000g100fg10001g0f01g111e111ee11111e1e11e222cc33341334223aa313bb21");
+                    blit(ox, oy, new Color[] { new Color("#e0f2fe"), new Color("#7dd3fc"), new Color(224,242,254,0.22f), new Color(255,255,255,0.85f) }, "000g100fg10001g0f01g111e111ee11111e1e11e222cc33341334223aa313bb21");
                 }
                 else if (mode == "sand")
                 {

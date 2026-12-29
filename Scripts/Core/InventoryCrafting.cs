@@ -1,46 +1,268 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace ToruVox
 {
     public sealed partial class InventorySystem
     {
-        public sealed class FurnaceRecipe
+        public int CraftGridSize { get; private set; } = 2;
+        public int[] CraftSlots { get; private set; } = new int[4];
+
+        public int FurnaceInputId { get; private set; }
+        public int FurnaceInputCount { get; private set; }
+        public int FurnaceFuelId { get; private set; }
+        public int FurnaceFuelCount { get; private set; }
+
+        // =====================================================================
+        // Крафт (сетки 2x2 и 3x3)
+        // =====================================================================
+
+        public void OpenCraftingGrid(int gridSize)
         {
-            public int InputId { get; set; }
-            public int OutputId { get; set; }
-            public int OutputCount { get; set; }
-            public int FuelPower { get; set; }
+            ReturnCraftSlots();
+            CraftGridSize = gridSize == 3 ? 3 : 2;
+            CraftSlots = new int[CraftGridSize * CraftGridSize];
+            PickedSlot = null;
+            NotifyInventoryChanged();
         }
 
-        public sealed class FurnaceSlots
+        public void ReturnCraftSlots()
         {
-            public int InputId { get; set; }
-            public int InputCount { get; set; }
-            public int FuelId { get; set; }
-            public int FuelCount { get; set; }
+            if (CraftSlots == null) return;
+            for (int i = 0; i < CraftSlots.Length; i++)
+            {
+                if (CraftSlots[i] > 0)
+                {
+                    AddItem(CraftSlots[i], 1);
+                    CraftSlots[i] = 0;
+                }
+            }
+            NotifyInventoryChanged();
         }
 
-        private FurnaceSlots _furnaceSlots = new();
+        private static bool TryNormalizePattern(int[] slots, int size, out int width, out int height, out int[] trimmed)
+        {
+            int minR = size, maxR = -1, minC = size, maxC = -1;
+            for (int r = 0; r < size; r++)
+            {
+                for (int c = 0; c < size; c++)
+                {
+                    if (slots[r * size + c] != 0)
+                    {
+                        if (r < minR) minR = r;
+                        if (r > maxR) maxR = r;
+                        if (c < minC) minC = c;
+                        if (c > maxC) maxC = c;
+                    }
+                }
+            }
 
-        public FurnaceSlots GetFurnaceSlots() => _furnaceSlots;
+            if (maxR == -1)
+            {
+                width = 0;
+                height = 0;
+                trimmed = Array.Empty<int>();
+                return false;
+            }
+
+            width = maxC - minC + 1;
+            height = maxR - minR + 1;
+            trimmed = new int[width * height];
+            int idx = 0;
+            for (int r = minR; r <= maxR; r++)
+            {
+                for (int c = minC; c <= maxC; c++)
+                {
+                    trimmed[idx++] = slots[r * size + c];
+                }
+            }
+            return true;
+        }
+
+        public bool TryMatchRecipe(out RecipeDef matchedRecipe)
+        {
+            matchedRecipe = default;
+            if (!TryNormalizePattern(CraftSlots, CraftGridSize, out int curW, out int curH, out var curArr))
+                return false;
+
+            foreach (var r in ItemRegistry.Recipes)
+            {
+                if (r.GridSize > CraftGridSize) continue;
+                if (!TryNormalizePattern(r.Pattern, r.GridSize, out int recW, out int recH, out var recArr))
+                    continue;
+
+                if (recW == curW && recH == curH && recArr.Length == curArr.Length)
+                {
+                    bool same = true;
+                    for (int i = 0; i < curArr.Length; i++)
+                    {
+                        if (recArr[i] != curArr[i])
+                        {
+                            same = false;
+                            break;
+                        }
+                    }
+                    if (same)
+                    {
+                        matchedRecipe = r;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public void InteractCraftSlot(int index)
+        {
+            if (index < 0 || index >= CraftSlots.Length) return;
+
+            var picked = GetPickedStack();
+            if (CraftSlots[index] != 0)
+            {
+                AddItem(CraftSlots[index], 1);
+                CraftSlots[index] = 0;
+            }
+            else if (picked != null && picked.Count > 0 && PickedSlot.HasValue)
+            {
+                int itemId = picked.Id;
+                var loc = PickedSlot.Value;
+                if (loc.Area == SlotArea.Trash)
+                {
+                    TrashSlot.Count--;
+                    if (TrashSlot.Count <= 0)
+                    {
+                        TrashSlot = null;
+                        PickedSlot = null;
+                    }
+                    CraftSlots[index] = itemId;
+                }
+                else
+                {
+                    if (ConsumeSlotItem(loc.Area, loc.Index, 1))
+                    {
+                        CraftSlots[index] = itemId;
+                        if (GetSlotStack(loc) == null)
+                            PickedSlot = null;
+                    }
+                }
+            }
+            NotifyInventoryChanged();
+        }
+
+        public bool CraftTakeResult()
+        {
+            if (!TryMatchRecipe(out var matched))
+                return false;
+
+            Array.Clear(CraftSlots, 0, CraftSlots.Length);
+            PickedSlot = null;
+            AddItem(matched.OutId, matched.OutCount);
+            NotifyInventoryChanged();
+            return true;
+        }
+
+        public void AutoFillRecipe(RecipeDef recipe)
+        {
+            ReturnCraftSlots();
+            PickedSlot = null;
+            if (recipe.GridSize > CraftGridSize) return;
+
+            var needed = new Dictionary<int, int>();
+            foreach (int id in recipe.Pattern)
+            {
+                if (id != 0)
+                {
+                    needed.TryGetValue(id, out int cur);
+                    needed[id] = cur + 1;
+                }
+            }
+
+            foreach (var kvp in needed)
+            {
+                if (GetItemCount(kvp.Key) < kvp.Value)
+                    return;
+            }
+
+            for (int row = 0; row < recipe.GridSize; row++)
+            {
+                for (int col = 0; col < recipe.GridSize; col++)
+                {
+                    int item = recipe.Pattern[row * recipe.GridSize + col];
+                    if (item != 0 && RemoveItem(item, 1))
+                    {
+                        CraftSlots[row * CraftGridSize + col] = item;
+                    }
+                }
+            }
+            NotifyInventoryChanged();
+        }
+
+        // =====================================================================
+        // Печка (переплавка сырья с расходом топлива)
+        // =====================================================================
 
         public bool CanFurnaceSmelt()
         {
-            if (_furnaceSlots.InputId <= 0 || _furnaceSlots.InputCount <= 0 ||
-                _furnaceSlots.FuelId <= 0 || _furnaceSlots.FuelCount <= 0)
+            if (FurnaceInputId <= 0 || FurnaceInputCount <= 0 || FurnaceFuelId <= 0 || FurnaceFuelCount <= 0)
                 return false;
 
-            var inputItem = ItemRegistry.Items.TryGetValue(_furnaceSlots.InputId, out var item);
-            if (!inputItem || item.SmeltOutputId == 0)
+            if (!ItemRegistry.Items.TryGetValue(FurnaceInputId, out var inItem) || inItem.SmeltOutputId <= 0)
                 return false;
 
-            var fuelItem = ItemRegistry.Items.TryGetValue(_furnaceSlots.FuelId, out var fuel);
-            if (!fuelItem || fuel.FuelPower <= 0)
+            if (!ItemRegistry.Items.TryGetValue(FurnaceFuelId, out var fuelItem) || fuelItem.FuelPower <= 0)
                 return false;
 
             return true;
+        }
+
+        public void InteractFurnaceSlot(bool isInputSlot)
+        {
+            var picked = GetPickedStack();
+            int handId = picked != null ? picked.Id : 0;
+            int curId = isInputSlot ? FurnaceInputId : FurnaceFuelId;
+            int curCnt = isInputSlot ? FurnaceInputCount : FurnaceFuelCount;
+
+            bool valid = false;
+            if (handId > 0 && ItemRegistry.Items.TryGetValue(handId, out var itemDef))
+            {
+                valid = isInputSlot ? itemDef.SmeltOutputId > 0 : itemDef.FuelPower > 0;
+            }
+
+            int TakeAllFromPicked()
+            {
+                int c = picked.Count;
+                var loc = PickedSlot.Value;
+                if (loc.Area == SlotArea.Trash)
+                    TrashSlot = null;
+                else
+                    ConsumeSlotItem(loc.Area, loc.Index, c);
+                PickedSlot = null;
+                return c;
+            }
+
+            if (curId > 0 && curCnt > 0)
+            {
+                if (handId == curId && picked != null && PickedSlot.HasValue)
+                {
+                    int added = TakeAllFromPicked();
+                    if (isInputSlot) FurnaceInputCount += added;
+                    else FurnaceFuelCount += added;
+                }
+                else
+                {
+                    AddItem(curId, curCnt);
+                    if (isInputSlot) { FurnaceInputId = 0; FurnaceInputCount = 0; }
+                    else { FurnaceFuelId = 0; FurnaceFuelCount = 0; }
+                }
+            }
+            else if (valid && picked != null && PickedSlot.HasValue)
+            {
+                int c = TakeAllFromPicked();
+                if (isInputSlot) { FurnaceInputId = handId; FurnaceInputCount = c; }
+                else { FurnaceFuelId = handId; FurnaceFuelCount = c; }
+            }
+
+            NotifyInventoryChanged();
         }
 
         public bool SmeltOneItem()
@@ -48,234 +270,30 @@ namespace ToruVox
             if (!CanFurnaceSmelt())
                 return false;
 
-            var inputItem = ItemRegistry.Items[_furnaceSlots.InputId];
-            var outputId = inputItem.SmeltOutputId;
-            
-            // Уменьшаем количество входного предмета
-            _furnaceSlots.InputCount--;
-            if (_furnaceSlots.InputCount <= 0)
-            {
-                _furnaceSlots.InputId = 0;
-                _furnaceSlots.InputCount = 0;
-            }
+            int outId = ItemRegistry.Items[FurnaceInputId].SmeltOutputId;
+            FurnaceInputCount--;
+            if (FurnaceInputCount <= 0) FurnaceInputId = 0;
 
-            // Уменьшаем количество топлива
-            _furnaceSlots.FuelCount--;
-            if (_furnaceSlots.FuelCount <= 0)
-            {
-                _furnaceSlots.FuelId = 0;
-                _furnaceSlots.FuelCount = 0;
-            }
+            FurnaceFuelCount--;
+            if (FurnaceFuelCount <= 0) FurnaceFuelId = 0;
 
-            // Добавляем результат переплавки
-            AddItem(outputId, 1);
-            
+            PickedSlot = null;
+            AddItem(outId, 1);
             NotifyInventoryChanged();
             return true;
         }
 
         public void ReturnFurnaceSlots()
         {
-            if (_furnaceSlots.InputId > 0 && _furnaceSlots.InputCount > 0)
-            {
-                AddItem(_furnaceSlots.InputId, _furnaceSlots.InputCount);
-                _furnaceSlots.InputId = 0;
-                _furnaceSlots.InputCount = 0;
-            }
+            if (FurnaceInputId > 0 && FurnaceInputCount > 0)
+                AddItem(FurnaceInputId, FurnaceInputCount);
+            if (FurnaceFuelId > 0 && FurnaceFuelCount > 0)
+                AddItem(FurnaceFuelId, FurnaceFuelCount);
 
-            if (_furnaceSlots.FuelId > 0 && _furnaceSlots.FuelCount > 0)
-            {
-                AddItem(_furnaceSlots.FuelId, _furnaceSlots.FuelCount);
-                _furnaceSlots.FuelId = 0;
-                _furnaceSlots.FuelCount = 0;
-            }
-
-            NotifyInventoryChanged();
-        }
-
-        public bool InteractFurnaceSlot(bool isInputSlot, int itemId, int count)
-        {
-            if (isInputSlot)
-            {
-                // Проверяем, можно ли использовать предмет как входной материал
-                var itemExists = ItemRegistry.Items.TryGetValue(itemId, out var itemDef);
-                if (!itemExists || itemDef.SmeltOutputId == 0)
-                    return false;
-
-                if (_furnaceSlots.InputId == itemId && _furnaceSlots.InputCount > 0)
-                {
-                    // Добавляем к существующему предмету
-                    _furnaceSlots.InputCount += count;
-                }
-                else if (_furnaceSlots.InputId == 0)
-                {
-                    // Устанавливаем новый предмет
-                    _furnaceSlots.InputId = itemId;
-                    _furnaceSlots.InputCount = count;
-                }
-                else
-                {
-                    // Возвращаем старый предмет и устанавливаем новый
-                    AddItem(_furnaceSlots.InputId, _furnaceSlots.InputCount);
-                    _furnaceSlots.InputId = itemId;
-                    _furnaceSlots.InputCount = count;
-                }
-            }
-            else
-            {
-                // Проверяем, можно ли использовать предмет как топливо
-                var itemExists = ItemRegistry.Items.TryGetValue(itemId, out var itemDef);
-                if (!itemExists || itemDef.FuelPower == 0)
-                    return false;
-
-                if (_furnaceSlots.FuelId == itemId && _furnaceSlots.FuelCount > 0)
-                {
-                    // Добавляем к существующему топливу
-                    _furnaceSlots.FuelCount += count;
-                }
-                else if (_furnaceSlots.FuelId == 0)
-                {
-                    // Устанавливаем новое топливо
-                    _furnaceSlots.FuelId = itemId;
-                    _furnaceSlots.FuelCount = count;
-                }
-                else
-                {
-                    // Возвращаем старое топливо и устанавливаем новое
-                    AddItem(_furnaceSlots.FuelId, _furnaceSlots.FuelCount);
-                    _furnaceSlots.FuelId = itemId;
-                    _furnaceSlots.FuelCount = count;
-                }
-            }
-
-            NotifyInventoryChanged();
-            return true;
-        }
-
-        public void ClearFurnaceSlots()
-        {
-            _furnaceSlots.InputId = 0;
-            _furnaceSlots.InputCount = 0;
-            _furnaceSlots.FuelId = 0;
-            _furnaceSlots.FuelCount = 0;
-            NotifyInventoryChanged();
-        }
-
-        // Крафт в верстаке
-        public sealed class CraftSlot
-        {
-            public int Id { get; set; }
-            public int Count { get; set; }
-        }
-
-        private CraftSlot[] _craftSlots = new CraftSlot[4]; // 2x2 сетка крафта
-
-        public CraftSlot[] GetCraftSlots() => _craftSlots;
-
-        public bool CanCraftRecipe()
-        {
-            // Проверяем, есть ли рецепты для текущего состава предметов
-            var pattern = new List<int>();
-            foreach (var slot in _craftSlots)
-            {
-                if (slot != null && slot.Id > 0)
-                    pattern.Add(slot.Id);
-                else
-                    pattern.Add(0); // Пустой слот
-            }
-
-            // Ищем подходящий рецепт
-            return ItemRegistry.Recipes.Any(recipe =>
-            {
-                if (recipe.GridSize > 2) return false; // Только 2x2 сетка
-                
-                // Сравниваем паттерн рецепта с текущим составом
-                var patternMatch = true;
-                for (int i = 0; i < recipe.Pattern.Length; i++)
-                {
-                    if (recipe.Pattern[i] != pattern[i])
-                    {
-                        patternMatch = false;
-                        break;
-                    }
-                }
-                
-                return patternMatch;
-            });
-        }
-
-        public bool CraftTakeResult()
-        {
-            // Ищем подходящий рецепт
-            var matchedRecipe = ItemRegistry.Recipes.FirstOrDefault(recipe =>
-            {
-                if (recipe.GridSize > 2) return false; // Только 2x2 сетка
-                
-                // Сравниваем паттерн рецепта с текущим составом
-                var patternMatch = true;
-                for (int i = 0; i < recipe.Pattern.Length; i++)
-                {
-                    int slotId = _craftSlots[i]?.Id ?? 0;
-                    if (recipe.Pattern[i] != slotId)
-                    {
-                        patternMatch = false;
-                        break;
-                    }
-                }
-                
-                return patternMatch;
-            });
-
-            if (matchedRecipe == null)
-                return false;
-
-            // Очищаем слоты крафта
-            Array.Clear(_craftSlots, 0, _craftSlots.Length);
-
-            // Добавляем результат крафта
-            AddItem(matchedRecipe.OutId, matchedRecipe.OutCount);
-            
-            NotifyInventoryChanged();
-            return true;
-        }
-
-        public void ReturnCraftSlots()
-        {
-            foreach (var slot in _craftSlots)
-            {
-                if (slot != null && slot.Id > 0)
-                {
-                    AddItem(slot.Id, slot.Count);
-                }
-            }
-            Array.Clear(_craftSlots, 0, _craftSlots.Length);
-            NotifyInventoryChanged();
-        }
-
-        public bool InteractCraftSlot(int index, int itemId, int count)
-        {
-            if (index < 0 || index >= _craftSlots.Length)
-                return false;
-
-            if (_craftSlots[index] != null && _craftSlots[index].Id > 0)
-            {
-                // Возвращаем предмет из слота
-                AddItem(_craftSlots[index].Id, _craftSlots[index].Count);
-                _craftSlots[index] = null;
-            }
-            else if (itemId > 0)
-            {
-                // Помещаем предмет в слот
-                _craftSlots[index] = new CraftSlot { Id = itemId, Count = count };
-            }
-
-            NotifyInventoryChanged();
-            return true;
-        }
-
-        public void ClearCraftSlots()
-        {
-            Array.Clear(_craftSlots, 0, _craftSlots.Length);
+            FurnaceInputId = 0;
+            FurnaceInputCount = 0;
+            FurnaceFuelId = 0;
+            FurnaceFuelCount = 0;
             NotifyInventoryChanged();
         }
     }

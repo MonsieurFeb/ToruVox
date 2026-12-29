@@ -199,23 +199,23 @@ namespace ToruVox
                                 packed[bV + 3] = (uint)pack(v3, uv3);
 
                                 // Godot 4 winding order: clockwise for front faces
-                                if (!back)
+                                if (back)
                                 {
-                                    indices[bI] = bV;
-                                    indices[bI + 1] = bV + 2;
-                                    indices[bI + 2] = bV + 1;
-                                    indices[bI + 3] = bV;
-                                    indices[bI + 4] = bV + 3;
-                                    indices[bI + 5] = bV + 2;
-                                }
-                                else
-                                {
-                                    indices[bI] = bV;
+                                    indices[bI]     = bV;
                                     indices[bI + 1] = bV + 1;
                                     indices[bI + 2] = bV + 2;
                                     indices[bI + 3] = bV;
                                     indices[bI + 4] = bV + 2;
                                     indices[bI + 5] = bV + 3;
+                                }
+                                else
+                                {
+                                    indices[bI]     = bV;
+                                    indices[bI + 1] = bV + 2;
+                                    indices[bI + 2] = bV + 1;
+                                    indices[bI + 3] = bV;
+                                    indices[bI + 4] = bV + 3;
+                                    indices[bI + 5] = bV + 2;
                                 }
 
                                 qCount++;
@@ -253,32 +253,32 @@ namespace ToruVox
                 int z0 = (int)((p0 >> 11) & 31);
                 int fIdx0 = (int)((p0 >> 16) & 7);
                 int texId0 = (int)((p0 >> 19) & 63);
-                int uv0x = (int)((p0 >> 22) & 7);
-                int uv0y = (int)((p0 >> 25) & 7);
+                int uv0x = (int)((p0 >> 25) & 7);
+                int uv0y = (int)((p0 >> 28) & 7);
 
                 int x1 = (int)(p1 & 31);
                 int y1 = (int)((p1 >> 5) & 63);
                 int z1 = (int)((p1 >> 11) & 31);
                 int fIdx1 = (int)((p1 >> 16) & 7);
                 int texId1 = (int)((p1 >> 19) & 63);
-                int uv1x = (int)((p1 >> 22) & 7);
-                int uv1y = (int)((p1 >> 25) & 7);
+                int uv1x = (int)((p1 >> 25) & 7);
+                int uv1y = (int)((p1 >> 28) & 7);
 
                 int x2 = (int)(p2 & 31);
                 int y2 = (int)((p2 >> 5) & 63);
                 int z2 = (int)((p2 >> 11) & 31);
                 int fIdx2 = (int)((p2 >> 16) & 7);
                 int texId2 = (int)((p2 >> 19) & 63);
-                int uv2x = (int)((p2 >> 22) & 7);
-                int uv2y = (int)((p2 >> 25) & 7);
+                int uv2x = (int)((p2 >> 25) & 7);
+                int uv2y = (int)((p2 >> 28) & 7);
 
                 int x3 = (int)(p3 & 31);
                 int y3 = (int)((p3 >> 5) & 63);
                 int z3 = (int)((p3 >> 11) & 31);
                 int fIdx3 = (int)((p3 >> 16) & 7);
                 int texId3 = (int)((p3 >> 19) & 63);
-                int uv3x = (int)((p3 >> 22) & 7);
-                int uv3y = (int)((p3 >> 25) & 7);
+                int uv3x = (int)((p3 >> 25) & 7);
+                int uv3y = (int)((p3 >> 28) & 7);
 
                 // Set vertices
                 vertices[i * 4] = new Vector3(x0, y0, z0);

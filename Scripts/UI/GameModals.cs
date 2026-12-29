@@ -29,21 +29,11 @@ namespace ToruVox
         private Func<float> _getPitch;
         private bool _isOpen = false;
 
-        // UI Elements
-        private Panel _modalPanel;
+        private PanelContainer _modalPanel;
         private Label _modalTitle;
         private VBoxContainer _modalBody;
         private Button _extraButton;
         private Button _closeButton;
-
-        // Craft and furnace data
-        private int _craftGridSize = 2;
-        private InventorySystem.CraftSlot[] _craftSlots;
-
-        public GameModals()
-        {
-            _craftSlots = new InventorySystem.CraftSlot[4];
-        }
 
         public void Initialize(InventorySystem inventory, Dictionary<int, ImageTexture> itemIcons, VoxelWorldData worldData,
             Func<Vector3> getPlayerPosition, Func<float> getYaw, Func<float> getPitch)
@@ -55,83 +45,100 @@ namespace ToruVox
             _getYaw = getYaw;
             _getPitch = getPitch;
 
-            // Set up the modal panel
-            Size = new Vector2(800, 600);
-            AnchorLeft = 0.5f;
-            AnchorTop = 0.5f;
-            AnchorRight = 0.5f;
-            AnchorBottom = 0.5f;
-            Position = new Vector2(-400, -300);
+            SetAnchorsPreset(LayoutPreset.FullRect);
+            MouseFilter = MouseFilterEnum.Stop;
 
-            _modalPanel = new Panel
+            var backdrop = new ColorRect
             {
-                Size = new Vector2(800, 600),
-                AnchorLeft = 0,
-                AnchorTop = 0,
-                AnchorRight = 1,
-                AnchorBottom = 1
+                Color = new Color(0f, 0f, 0f, 0.75f),
+                MouseFilter = MouseFilterEnum.Stop
             };
-            AddChild(_modalPanel);
+            backdrop.SetAnchorsPreset(LayoutPreset.FullRect);
+            AddChild(backdrop);
 
-            // Title
+            var center = new CenterContainer
+            {
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            center.SetAnchorsPreset(LayoutPreset.FullRect);
+            AddChild(center);
+
+            var cardStyle = new StyleBoxFlat
+            {
+                BgColor = new Color(0.118f, 0.161f, 0.231f, 0.98f),
+                BorderColor = new Color(1f, 1f, 1f, 0.35f),
+                BorderWidthLeft = 2,
+                BorderWidthRight = 2,
+                BorderWidthTop = 2,
+                BorderWidthBottom = 2,
+                CornerRadiusTopLeft = 10,
+                CornerRadiusTopRight = 10,
+                CornerRadiusBottomLeft = 10,
+                CornerRadiusBottomRight = 10,
+                ContentMarginLeft = 16,
+                ContentMarginRight = 16,
+                ContentMarginTop = 14,
+                ContentMarginBottom = 14
+            };
+
+            _modalPanel = new PanelContainer
+            {
+                CustomMinimumSize = new Vector2(520, 0)
+            };
+            _modalPanel.AddThemeStyleboxOverride("panel", cardStyle);
+            center.AddChild(_modalPanel);
+
+            var rootVBox = new VBoxContainer();
+            rootVBox.AddThemeConstantOverride("separation", 10);
+            _modalPanel.AddChild(rootVBox);
+
+            var header = new HBoxContainer();
+            rootVBox.AddChild(header);
+
             _modalTitle = new Label
             {
-                Text = "Модальное окно",
-                Position = new Vector2(20, 20),
-                Size = new Vector2(760, 30)
+                Text = "Инвентарь",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
-            _modalPanel.AddChild(_modalTitle);
+            header.AddChild(_modalTitle);
 
-            // Close button
-            _closeButton = new Button
-            {
-                Text = "Закрыть",
-                Position = new Vector2(700, 20),
-                Size = new Vector2(80, 30)
-            };
-            _closeButton.Pressed += () => CloseModal();
-            _modalPanel.AddChild(_closeButton);
-
-            // Body container
-            _modalBody = new VBoxContainer
-            {
-                Position = new Vector2(20, 70),
-                Size = new Vector2(760, 510)
-            };
-            _modalPanel.AddChild(_modalBody);
-
-            // Extra button (for clearing craft grid)
             _extraButton = new Button
             {
                 Text = "Очистить сетку",
-                Visible = false,
-                Position = new Vector2(20, 590),
-                Size = new Vector2(120, 30)
+                Visible = false
             };
-            _extraButton.Pressed += () => ClearCraftGrid();
-            _modalPanel.AddChild(_extraButton);
+            _extraButton.Pressed += ClearCraftGrid;
+            header.AddChild(_extraButton);
 
-            // Hide by default
+            _modalBody = new VBoxContainer();
+            _modalBody.AddThemeConstantOverride("separation", 8);
+            rootVBox.AddChild(_modalBody);
+
+            _closeButton = new Button
+            {
+                Text = "Закрыть (E / Esc)"
+            };
+            _closeButton.Pressed += () => Close(true);
+            rootVBox.AddChild(_closeButton);
+
             Visible = false;
         }
 
         public void OpenModal(ModalMode mode, bool useWorkbench = false)
         {
             if (_currentMode != ModalMode.None)
-                CloseModal();
+                CloseInternal(false);
 
             _currentMode = mode;
             _isOpen = true;
+            _extraButton.Visible = false;
 
             switch (mode)
             {
                 case ModalMode.Inventory:
-                    _modalTitle.Text = "Инвентарь";
-                    RenderInventory();
-                    break;
                 case ModalMode.Craft:
-                    _craftGridSize = useWorkbench ? 3 : 2;
-                    _modalTitle.Text = useWorkbench ? "Верстак (3×3)" : "Крафт";
+                    _inventory.OpenCraftingGrid(useWorkbench ? 3 : 2);
+                    _modalTitle.Text = useWorkbench ? "Верстак (3×3) и Инвентарь" : "Инвентарь и Крафт (2×2)";
                     _extraButton.Visible = true;
                     RenderCraftModal();
                     break;
@@ -146,23 +153,6 @@ namespace ToruVox
             }
 
             Visible = true;
-        }
-
-        public void CloseModal()
-        {
-            if (_currentMode == ModalMode.Craft)
-            {
-                _inventory.ReturnCraftSlots();
-            }
-            else if (_currentMode == ModalMode.Furnace)
-            {
-                _inventory.ReturnFurnaceSlots();
-            }
-
-            _currentMode = ModalMode.None;
-            Visible = false;
-            _isOpen = false;
-            OnModalClosed?.Invoke(true);
         }
 
         public void OpenCraft(bool useWorkbench)
@@ -182,128 +172,197 @@ namespace ToruVox
 
         public void Close(bool relockMouse = true)
         {
-            if (_currentMode != ModalMode.None)
-            {
-                CloseModal();
-                OnModalClosed?.Invoke(relockMouse);
-            }
+            if (_currentMode == ModalMode.None) return;
+            CloseInternal(true, relockMouse);
         }
 
-        private void RenderInventory()
+        private void CloseInternal(bool invokeEvent, bool relockMouse = true)
         {
-            // Clear existing children
+            if (_currentMode == ModalMode.Craft || _currentMode == ModalMode.Inventory)
+            {
+                _inventory.ReturnCraftSlots();
+            }
+            else if (_currentMode == ModalMode.Furnace)
+            {
+                _inventory.ReturnFurnaceSlots();
+            }
+
+            _inventory.PickedSlot = null;
+            _currentMode = ModalMode.None;
+            _isOpen = false;
+            Visible = false;
+
+            if (invokeEvent)
+                OnModalClosed?.Invoke(relockMouse);
+        }
+
+        private void ClearBody()
+        {
             foreach (Node child in _modalBody.GetChildren())
             {
                 child.QueueFree();
             }
+        }
 
-            // Inventory grid
-            var inventoryGrid = new GridContainer
+        private StyleBoxFlat CreateSlotStyle(bool isPicked, bool isTrash)
+        {
+            return new StyleBoxFlat
             {
-                Columns = 9
+                BgColor = isTrash
+                    ? new Color(0.5f, 0.11f, 0.11f, 0.85f)
+                    : (isPicked ? new Color(0.2f, 0.25f, 0.33f, 1f) : new Color(0.118f, 0.161f, 0.231f, 1f)),
+                BorderColor = isPicked
+                    ? new Color(0.22f, 0.74f, 0.97f, 1f)
+                    : (isTrash ? new Color(0.94f, 0.27f, 0.27f, 1f) : new Color(0.35f, 0.42f, 0.52f, 0.9f)),
+                BorderWidthLeft = isPicked ? 2 : 1,
+                BorderWidthRight = isPicked ? 2 : 1,
+                BorderWidthTop = isPicked ? 2 : 1,
+                BorderWidthBottom = isPicked ? 2 : 1,
+                CornerRadiusTopLeft = 4,
+                CornerRadiusTopRight = 4,
+                CornerRadiusBottomLeft = 4,
+                CornerRadiusBottomRight = 4
             };
+        }
+
+        private void BuildStorageSection(Action rerender)
+        {
+            var picked = _inventory.GetPickedStack();
+            string statusText;
+            if (picked != null && ItemRegistry.Items.TryGetValue(picked.Id, out var pDef))
+            {
+                string durInfo = ItemRegistry.IsToolItem(picked.Id) ? $" • Прочность: {picked.Durability}/{pDef.MaxDurability}" : "";
+                statusText = $"Выбрано: {pDef.Name} ({picked.Count}{durInfo}) — нажмите на ячейку или корзину";
+            }
+            else
+            {
+                statusText = "Нажмите на предмет, затем на ячейку (красная корзина удаляет предмет)";
+            }
+
+            var hintLbl = new Label { Text = statusText };
+            hintLbl.AddThemeFontSizeOverride("font_size", 12);
+            _modalBody.AddChild(hintLbl);
+
+            var invGrid = new GridContainer { Columns = 9 };
+            invGrid.AddThemeConstantOverride("h_separation", 4);
+            invGrid.AddThemeConstantOverride("v_separation", 4);
 
             for (int i = 0; i < InventorySystem.MainInventorySize; i++)
             {
-                var slot = _inventory.InvSlots[i];
-                var slotControl = CreateSlotControl(slot, InventorySystem.SlotArea.Inventory, i);
-                inventoryGrid.AddChild(slotControl);
+                invGrid.AddChild(CreateStorageSlotControl(_inventory.InvSlots[i], InventorySystem.SlotArea.Inventory, i, rerender));
             }
+            _modalBody.AddChild(invGrid);
 
-            // Hotbar grid
-            var hotbarGrid = new GridContainer
-            {
-                Columns = 8
-            };
+            var hbTitle = new Label { Text = "Хотбар (1–7) и корзина удаления:" };
+            hbTitle.AddThemeFontSizeOverride("font_size", 11);
+            _modalBody.AddChild(hbTitle);
+
+            var hbGrid = new GridContainer { Columns = 8 };
+            hbGrid.AddThemeConstantOverride("h_separation", 4);
+            hbGrid.AddThemeConstantOverride("v_separation", 4);
 
             for (int i = 0; i < InventorySystem.HotbarSize; i++)
             {
-                var slot = _inventory.HotbarSlots[i];
-                var slotControl = CreateSlotControl(slot, InventorySystem.SlotArea.Hotbar, i);
-                hotbarGrid.AddChild(slotControl);
+                hbGrid.AddChild(CreateStorageSlotControl(_inventory.HotbarSlots[i], InventorySystem.SlotArea.Hotbar, i, rerender));
             }
-
-            // Trash slot
-            var trashSlot = CreateSlotControl(_inventory.TrashSlot, InventorySystem.SlotArea.Trash, 0);
-            hotbarGrid.AddChild(trashSlot);
-
-            _modalBody.AddChild(inventoryGrid);
-            _modalBody.AddChild(hotbarGrid);
+            hbGrid.AddChild(CreateStorageSlotControl(_inventory.TrashSlot, InventorySystem.SlotArea.Trash, 0, rerender));
+            _modalBody.AddChild(hbGrid);
         }
 
-        private Control CreateSlotControl(InventorySystem.ItemStack stack, InventorySystem.SlotArea area, int index)
+        private Control CreateStorageSlotControl(InventorySystem.ItemStack stack, InventorySystem.SlotArea area, int index, Action rerender)
         {
+            bool isTrash = area == InventorySystem.SlotArea.Trash;
+            bool isPicked = _inventory.PickedSlot.HasValue &&
+                            _inventory.PickedSlot.Value.Area == area &&
+                            _inventory.PickedSlot.Value.Index == index;
+
             var slot = new Panel
             {
-                Size = new Vector2(40, 40)
+                CustomMinimumSize = new Vector2(44, 44),
+                MouseFilter = MouseFilterEnum.Stop
             };
+            slot.AddThemeStyleboxOverride("panel", CreateSlotStyle(isPicked, isTrash));
 
             if (stack != null && stack.Id > 0)
             {
                 var icon = new TextureRect
                 {
-                    Size = new Vector2(36, 36),
-                    Position = new Vector2(2, 2)
+                    CustomMinimumSize = new Vector2(32, 32),
+                    Position = new Vector2(6, 6),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                    MouseFilter = MouseFilterEnum.Ignore
                 };
-
-                if (_itemIcons.TryGetValue(stack.Id, out var texture))
-                {
-                    icon.Texture = texture;
-                }
-
+                if (_itemIcons.TryGetValue(stack.Id, out var tex))
+                    icon.Texture = tex;
                 slot.AddChild(icon);
 
-                // Count label
-                var countLabel = new Label
+                if (!ItemRegistry.IsToolItem(stack.Id) || stack.Count > 1)
                 {
-                    Text = stack.Count.ToString(),
-                    Position = new Vector2(2, 2)
-                };
-                slot.AddChild(countLabel);
-
-                // Durability bar if needed
-                if (ItemRegistry.IsToolItem(stack.Id))
-                {
-                    var durabilityRatio = _inventory.GetStackDurabilityRatio(stack);
-                    if (durabilityRatio.HasValue && durabilityRatio.Value < 1)
+                    var cntLbl = new Label
                     {
-                        var durBar = new Control
-                        {
-                            Size = new Vector2(36, 4),
-                            Position = new Vector2(2, 34)
-                        };
+                        Text = stack.Count.ToString(),
+                        Position = new Vector2(4, 24),
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+                    cntLbl.AddThemeFontSizeOverride("font_size", 11);
+                    slot.AddChild(cntLbl);
+                }
 
-                        var durFill = new Control
-                        {
-                            Size = new Vector2(36 * durabilityRatio.Value, 4),
-                            Position = new Vector2(0, 0)
-                        };
-
-                        durBar.AddChild(durFill);
-                        slot.AddChild(durBar);
-                    }
+                var durRatio = _inventory.GetStackDurabilityRatio(stack);
+                if (durRatio.HasValue && durRatio.Value < 1f)
+                {
+                    var bg = new ColorRect
+                    {
+                        Color = new Color(0f, 0f, 0f, 0.8f),
+                        Position = new Vector2(4, 38),
+                        Size = new Vector2(36, 3),
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+                    var fillColor = durRatio.Value > 0.5f
+                        ? new Color(0.29f, 0.87f, 0.5f)
+                        : (durRatio.Value > 0.25f ? new Color(0.98f, 0.8f, 0.08f) : new Color(0.94f, 0.27f, 0.27f));
+                    var fill = new ColorRect
+                    {
+                        Color = fillColor,
+                        Position = Vector2.Zero,
+                        Size = new Vector2(36f * durRatio.Value, 3),
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+                    bg.AddChild(fill);
+                    slot.AddChild(bg);
                 }
             }
-
-            // Add click handler
-            slot.MouseFilter = MouseFilterEnum.Stop;
-            slot.GuiInput += (InputEvent @event) =>
+            else if (isTrash)
             {
-                if (@event is InputEventMouseButton mouseEvent && mouseEvent.Pressed)
+                var delLbl = new Label
+                {
+                    Text = "Удал.",
+                    Position = new Vector2(6, 12),
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                delLbl.AddThemeFontSizeOverride("font_size", 11);
+                slot.AddChild(delLbl);
+            }
+            else if (area == InventorySystem.SlotArea.Hotbar)
+            {
+                var numLbl = new Label
+                {
+                    Text = (index + 1).ToString(),
+                    Position = new Vector2(17, 12),
+                    Modulate = new Color(1f, 1f, 1f, 0.35f),
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                slot.AddChild(numLbl);
+            }
+
+            slot.GuiInput += (InputEvent ev) =>
+            {
+                if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
                 {
                     _inventory.MoveOrSwapStorageSlot(area, index);
-                    switch (_currentMode)
-                    {
-                        case ModalMode.Inventory:
-                            RenderInventory();
-                            break;
-                        case ModalMode.Craft:
-                            RenderCraftModal();
-                            break;
-                        case ModalMode.Furnace:
-                            RenderFurnaceModal();
-                            break;
-                    }
+                    rerender();
                 }
             };
 
@@ -312,334 +371,326 @@ namespace ToruVox
 
         private void RenderCraftModal()
         {
-            // Clear existing children
-            foreach (Node child in _modalBody.GetChildren())
-            {
-                child.QueueFree();
-            }
+            ClearBody();
 
-            // Craft grid
-            var craftGrid = new GridContainer
-            {
-                Columns = _craftGridSize
-            };
+            int gridSize = _inventory.CraftGridSize;
+            var topRow = new HBoxContainer();
+            topRow.AddThemeConstantOverride("separation", 14);
+            _modalBody.AddChild(topRow);
 
-            for (int i = 0; i < _craftSlots.Length; i++)
-            {
-                var slot = _craftSlots[i];
-                var slotControl = CreateCraftSlotControl(slot, i);
-                craftGrid.AddChild(slotControl);
-            }
+            var craftGrid = new GridContainer { Columns = gridSize };
+            craftGrid.AddThemeConstantOverride("h_separation", 4);
+            craftGrid.AddThemeConstantOverride("v_separation", 4);
 
-            // Result slot
-            var resultSlot = new Panel
+            for (int i = 0; i < _inventory.CraftSlots.Length; i++)
             {
-                Size = new Vector2(40, 40)
-            };
-
-            var resultIcon = new TextureRect
-            {
-                Size = new Vector2(36, 36),
-                Position = new Vector2(2, 2)
-            };
-
-            // Check if recipe can be crafted
-            bool canCraft = _inventory.CanCraftRecipe();
-            if (canCraft)
-            {
-                var matchedRecipe = ItemRegistry.Recipes.FirstOrDefault(recipe =>
+                int slotIdx = i;
+                int itemId = _inventory.CraftSlots[i];
+                var cell = new Panel
                 {
-                    if (recipe.GridSize > _craftGridSize) return false;
-
-                    var patternMatch = true;
-                    for (int i = 0; i < recipe.Pattern.Length; i++)
-                    {
-                        int slotId = _craftSlots[i]?.Id ?? 0;
-                        if (recipe.Pattern[i] != slotId)
-                        {
-                            patternMatch = false;
-                            break;
-                        }
-                    }
-
-                    return patternMatch;
-                });
-
-                if (matchedRecipe != null && _itemIcons.TryGetValue(matchedRecipe.OutId, out var texture))
-                {
-                    resultIcon.Texture = texture;
-                }
-            }
-
-            resultSlot.AddChild(resultIcon);
-
-            // Craft grid container
-            var craftContainer = new HBoxContainer
-            {
-                Size = new Vector2(100, 50)
-            };
-
-            craftContainer.AddChild(craftGrid);
-            craftContainer.AddChild(new Label { Text = "➔", Size = new Vector2(20, 20) });
-            craftContainer.AddChild(resultSlot);
-
-            _modalBody.AddChild(craftContainer);
-
-            // Inventory
-            RenderInventory();
-
-            // Recipes list
-            var recipesContainer = new VBoxContainer();
-            var availableRecipes = ItemRegistry.Recipes.Where(r => r.GridSize <= _craftGridSize).ToList();
-
-            foreach (var recipe in availableRecipes)
-            {
-                var recipeItem = new Button
-                {
-                    Text = recipe.Hint,
-                    Size = new Vector2(100, 30)
+                    CustomMinimumSize = new Vector2(44, 44),
+                    MouseFilter = MouseFilterEnum.Stop
                 };
+                cell.AddThemeStyleboxOverride("panel", CreateSlotStyle(false, false));
 
-                // Check if we have enough ingredients
-                bool hasIngredients = true;
-                for (int i = 0; i < recipe.Pattern.Length; i++)
+                if (itemId > 0 && _itemIcons.TryGetValue(itemId, out var tex))
                 {
-                    int id = recipe.Pattern[i];
-                    if (id > 0 && _inventory.GetItemCount(id) < 1)
+                    var icon = new TextureRect
                     {
-                        hasIngredients = false;
-                        break;
-                    }
+                        Texture = tex,
+                        CustomMinimumSize = new Vector2(32, 32),
+                        Position = new Vector2(6, 6),
+                        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                        TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+                    cell.AddChild(icon);
                 }
 
-                if (!hasIngredients)
+                cell.GuiInput += (InputEvent ev) =>
                 {
-                    recipeItem.Modulate = new Color(0.5f, 0.5f, 0.5f);
-                }
-
-                var recipeToUse = recipe; // Capture for closure
-                recipeItem.Pressed += () =>
-                {
-                    if (hasIngredients)
+                    if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
                     {
-                        AutoFillRecipe(recipeToUse);
+                        _inventory.InteractCraftSlot(slotIdx);
                         RenderCraftModal();
                     }
                 };
-
-                recipesContainer.AddChild(recipeItem);
+                craftGrid.AddChild(cell);
             }
+            topRow.AddChild(craftGrid);
 
-            _modalBody.AddChild(recipesContainer);
-        }
+            topRow.AddChild(new Label { Text = "➔" });
 
-        private Control CreateCraftSlotControl(InventorySystem.CraftSlot slot, int index)
-        {
-            var craftSlot = new Panel
+            bool hasMatch = _inventory.TryMatchRecipe(out var matched);
+            var resBox = new VBoxContainer();
+            var resSlot = new Panel
             {
-                Size = new Vector2(40, 40)
+                CustomMinimumSize = new Vector2(48, 48),
+                MouseFilter = MouseFilterEnum.Stop
             };
+            resSlot.AddThemeStyleboxOverride("panel", CreateSlotStyle(hasMatch, false));
 
-            if (slot != null && slot.Id > 0)
+            if (hasMatch && _itemIcons.TryGetValue(matched.OutId, out var resTex))
             {
-                var icon = new TextureRect
+                var rIcon = new TextureRect
                 {
-                    Size = new Vector2(36, 36),
-                    Position = new Vector2(2, 2)
+                    Texture = resTex,
+                    CustomMinimumSize = new Vector2(34, 34),
+                    Position = new Vector2(7, 7),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                    MouseFilter = MouseFilterEnum.Ignore
                 };
+                resSlot.AddChild(rIcon);
 
-                if (_itemIcons.TryGetValue(slot.Id, out var texture))
+                if (matched.OutCount > 1)
                 {
-                    icon.Texture = texture;
+                    var rCnt = new Label
+                    {
+                        Text = $"×{matched.OutCount}",
+                        Position = new Vector2(22, 28),
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+                    rCnt.AddThemeFontSizeOverride("font_size", 11);
+                    resSlot.AddChild(rCnt);
                 }
-
-                craftSlot.AddChild(icon);
             }
 
-            // Add click handler
-            craftSlot.MouseFilter = MouseFilterEnum.Stop;
-            craftSlot.GuiInput += (InputEvent @event) =>
+            resSlot.GuiInput += (InputEvent ev) =>
             {
-                if (@event is InputEventMouseButton mouseEvent && mouseEvent.Pressed)
+                if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
                 {
-                    _inventory.InteractCraftSlot(index, slot?.Id ?? 0, slot?.Count ?? 0);
-                    RenderCraftModal();
+                    if (_inventory.CraftTakeResult())
+                        RenderCraftModal();
                 }
             };
 
-            return craftSlot;
+            resBox.AddChild(resSlot);
+            var resName = new Label { Text = hasMatch ? matched.Name : "Пусто" };
+            resName.AddThemeFontSizeOverride("font_size", 11);
+            resBox.AddChild(resName);
+            topRow.AddChild(resBox);
+
+            BuildStorageSection(RenderCraftModal);
+
+            var recTitle = new Label { Text = "Рецепты (нажмите для автосборки):" };
+            recTitle.AddThemeFontSizeOverride("font_size", 12);
+            _modalBody.AddChild(recTitle);
+
+            var scroll = new ScrollContainer
+            {
+                CustomMinimumSize = new Vector2(0, 120)
+            };
+            var recList = new VBoxContainer
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            scroll.AddChild(recList);
+
+            foreach (var recipe in ItemRegistry.Recipes.Where(r => r.GridSize <= gridSize))
+            {
+                var need = new Dictionary<int, int>();
+                foreach (int id in recipe.Pattern)
+                {
+                    if (id > 0)
+                    {
+                        need.TryGetValue(id, out int c);
+                        need[id] = c + 1;
+                    }
+                }
+                bool canMake = need.All(kvp => _inventory.GetItemCount(kvp.Key) >= kvp.Value);
+
+                var btn = new Button
+                {
+                    Text = $"{recipe.Hint}  [{(canMake ? "Собрать" : "Мало")}]",
+                    Alignment = HorizontalAlignment.Left
+                };
+                if (!canMake)
+                    btn.Modulate = new Color(0.65f, 0.65f, 0.65f);
+
+                var capRecipe = recipe;
+                btn.Pressed += () =>
+                {
+                    _inventory.AutoFillRecipe(capRecipe);
+                    RenderCraftModal();
+                };
+                recList.AddChild(btn);
+            }
+
+            _modalBody.AddChild(scroll);
         }
 
         private void RenderFurnaceModal()
         {
-            // Clear existing children
-            foreach (Node child in _modalBody.GetChildren())
-            {
-                child.QueueFree();
-            }
+            ClearBody();
 
-            // Furnace input and fuel slots
-            var furnaceContainer = new HBoxContainer
-            {
-                Size = new Vector2(100, 50)
-            };
+            var topRow = new HBoxContainer();
+            topRow.AddThemeConstantOverride("separation", 14);
+            _modalBody.AddChild(topRow);
 
-            // Input slot
-            var inputSlot = new Panel
-            {
-                Size = new Vector2(40, 40)
-            };
+            var leftCol = new VBoxContainer();
+            leftCol.AddChild(CreateFurnaceCell(_inventory.FurnaceInputId, _inventory.FurnaceInputCount, "Сырьё", true));
+            leftCol.AddChild(new Label { Text = "   🔥" });
+            leftCol.AddChild(CreateFurnaceCell(_inventory.FurnaceFuelId, _inventory.FurnaceFuelCount, "Топл.", false));
+            topRow.AddChild(leftCol);
 
-            var inputIcon = new TextureRect
-            {
-                Size = new Vector2(36, 36),
-                Position = new Vector2(2, 2)
-            };
-
-            if (_inventory.GetFurnaceSlots().InputId > 0 && _itemIcons.TryGetValue(_inventory.GetFurnaceSlots().InputId, out var inputTexture))
-            {
-                inputIcon.Texture = inputTexture;
-            }
-
-            inputSlot.AddChild(inputIcon);
-
-            // Fuel slot
-            var fuelSlot = new Panel
-            {
-                Size = new Vector2(40, 40)
-            };
-
-            var fuelIcon = new TextureRect
-            {
-                Size = new Vector2(36, 36),
-                Position = new Vector2(2, 2)
-            };
-
-            if (_inventory.GetFurnaceSlots().FuelId > 0 && _itemIcons.TryGetValue(_inventory.GetFurnaceSlots().FuelId, out var fuelTexture))
-            {
-                fuelIcon.Texture = fuelTexture;
-            }
-
-            fuelSlot.AddChild(fuelIcon);
-
-            // Smelt button
-            var smeltButton = new Button
-            {
-                Text = "Переплавить",
-                Size = new Vector2(100, 30)
-            };
+            topRow.AddChild(new Label { Text = "➔" });
 
             bool canSmelt = _inventory.CanFurnaceSmelt();
-            if (!canSmelt)
+            string outName = canSmelt && ItemRegistry.Items.TryGetValue(ItemRegistry.Items[_inventory.FurnaceInputId].SmeltOutputId, out var outDef)
+                ? outDef.Name
+                : "";
+
+            var smeltBtn = new Button
             {
-                smeltButton.Modulate = new Color(0.5f, 0.5f, 0.5f);
+                Text = canSmelt ? $"Переплавить 1 шт. в {outName}" : "Положите сырьё и топливо",
+                Disabled = !canSmelt
+            };
+            smeltBtn.Pressed += () =>
+            {
+                if (_inventory.SmeltOneItem())
+                    RenderFurnaceModal();
+            };
+            topRow.AddChild(smeltBtn);
+
+            BuildStorageSection(RenderFurnaceModal);
+
+            var info = new Label
+            {
+                Text = "Плавка: Железо/Золото ➔ Слитки | Песок ➔ Стекло | Булыжник ➔ Камень | Бревно ➔ Уголь"
+            };
+            info.AddThemeFontSizeOverride("font_size", 11);
+            _modalBody.AddChild(info);
+        }
+
+        private Control CreateFurnaceCell(int itemId, int count, string emptyLabel, bool isInputSlot)
+        {
+            var cell = new Panel
+            {
+                CustomMinimumSize = new Vector2(48, 48),
+                MouseFilter = MouseFilterEnum.Stop
+            };
+            cell.AddThemeStyleboxOverride("panel", CreateSlotStyle(false, false));
+
+            if (itemId > 0 && count > 0 && _itemIcons.TryGetValue(itemId, out var tex))
+            {
+                var icon = new TextureRect
+                {
+                    Texture = tex,
+                    CustomMinimumSize = new Vector2(32, 32),
+                    Position = new Vector2(8, 8),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                cell.AddChild(icon);
+
+                var cntLbl = new Label
+                {
+                    Text = count.ToString(),
+                    Position = new Vector2(6, 28),
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                cntLbl.AddThemeFontSizeOverride("font_size", 11);
+                cell.AddChild(cntLbl);
+            }
+            else
+            {
+                var lbl = new Label
+                {
+                    Text = emptyLabel,
+                    Position = new Vector2(6, 14),
+                    Modulate = new Color(1f, 1f, 1f, 0.5f),
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                lbl.AddThemeFontSizeOverride("font_size", 11);
+                cell.AddChild(lbl);
             }
 
-            smeltButton.Pressed += () =>
+            cell.GuiInput += (InputEvent ev) =>
             {
-                if (canSmelt)
+                if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
                 {
-                    _inventory.SmeltOneItem();
+                    _inventory.InteractFurnaceSlot(isInputSlot);
                     RenderFurnaceModal();
                 }
             };
 
-            furnaceContainer.AddChild(inputSlot);
-            furnaceContainer.AddChild(new Label { Text = "🔥", Size = new Vector2(20, 20) });
-            furnaceContainer.AddChild(fuelSlot);
-            furnaceContainer.AddChild(smeltButton);
-
-            _modalBody.AddChild(furnaceContainer);
-
-            // Inventory
-            RenderInventory();
-
-            // Furnace info
-            var infoLabel = new Label
-            {
-                Text = "Рецепты плавки: Железо/Золото ➔ Слитки | Песок ➔ Стекло | Булыжник ➔ Камень | Бревно ➔ Уголь"
-            };
-
-            _modalBody.AddChild(infoLabel);
+            return cell;
         }
 
         private void RenderSaveModal()
         {
-            // Clear existing children
-            foreach (Node child in _modalBody.GetChildren())
+            ClearBody();
+
+            var hint = new Label
             {
-                child.QueueFree();
-            }
+                Text = "Сжатый код мира MC3 (скопируйте или вставьте для загрузки):"
+            };
+            hint.AddThemeFontSizeOverride("font_size", 12);
+            _modalBody.AddChild(hint);
 
-            var code = WorldSerializer.ExportWorldCode(_worldData, _inventory, _getPlayerPosition(), _getYaw(), _getPitch());
-
-            var textArea = new TextEdit
+            string code = WorldSerializer.ExportWorldCode(_worldData, _inventory, _getPlayerPosition(), _getYaw(), _getPitch());
+            var textEdit = new TextEdit
             {
                 Text = code,
-                Size = new Vector2(760, 150)
+                CustomMinimumSize = new Vector2(0, 110),
+                WrapMode = TextEdit.LineWrappingMode.Boundary
             };
+            _modalBody.AddChild(textEdit);
 
-            var copyButton = new Button
+            var statusLabel = new Label { Text = "" };
+            statusLabel.AddThemeFontSizeOverride("font_size", 12);
+
+            var btnRow = new HBoxContainer();
+            btnRow.AddThemeConstantOverride("separation", 8);
+
+            var copyBtn = new Button
             {
                 Text = "Скопировать",
-                Size = new Vector2(100, 30)
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
-
-            copyButton.Pressed += () =>
+            copyBtn.Pressed += () =>
             {
-                DisplayServer.ClipboardSet(code);
+                DisplayServer.ClipboardSet(textEdit.Text);
+                statusLabel.Modulate = new Color(0.29f, 0.87f, 0.5f);
+                statusLabel.Text = "Код скопирован в буфер обмена!";
             };
 
-            var loadButton = new Button
+            var loadBtn = new Button
             {
                 Text = "Загрузить",
-                Size = new Vector2(100, 30)
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
-
-            var statusLabel = new Label
+            loadBtn.Pressed += () =>
             {
-                Text = ""
+                var res = WorldSerializer.ImportWorldCode(textEdit.Text, _worldData, _inventory);
+                if (res.Success)
+                {
+                    statusLabel.Modulate = new Color(0.29f, 0.87f, 0.5f);
+                    statusLabel.Text = "Мир успешно загружен!";
+                    OnWorldLoaded?.Invoke(res);
+                    Close(true);
+                }
+                else
+                {
+                    statusLabel.Modulate = new Color(0.94f, 0.27f, 0.27f);
+                    statusLabel.Text = "Неверный формат кода MC3!";
+                }
             };
 
-            loadButton.Pressed += () =>
-            {
-                // In a real implementation, this would parse the code and load the world
-                statusLabel.Text = "Загрузка мира...";
-                // Simulate loading
-                GD.Print("Loading world from code...");
-            };
-
-            var buttonContainer = new HBoxContainer();
-            buttonContainer.AddChild(copyButton);
-            buttonContainer.AddChild(loadButton);
-
-            _modalBody.AddChild(textArea);
-            _modalBody.AddChild(buttonContainer);
+            btnRow.AddChild(copyBtn);
+            btnRow.AddChild(loadBtn);
+            _modalBody.AddChild(btnRow);
             _modalBody.AddChild(statusLabel);
         }
 
         private void ClearCraftGrid()
         {
-            _inventory.ClearCraftSlots();
-            RenderCraftModal();
-        }
-
-        private void AutoFillRecipe(RecipeDef recipe)
-        {
-            // This would implement the auto-fill logic for recipes
-            // For now, just clear the craft slots and fill them with the recipe ingredients
-            _inventory.ClearCraftSlots();
-
-            int slotIndex = 0;
-            foreach (int id in recipe.Pattern)
-            {
-                if (id > 0 && slotIndex < _craftSlots.Length)
-                {
-                    _inventory.InteractCraftSlot(slotIndex, id, 1);
-                    slotIndex++;
-                }
-            }
-
+            _inventory.ReturnCraftSlots();
             RenderCraftModal();
         }
     }

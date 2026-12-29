@@ -24,25 +24,15 @@ namespace ToruVox
         private ColorRect _crosshairV;
         private ProgressBar _miningProgressBar;
         private Label _interactionHintLabel;
+        private PanelContainer _hotbarWrapper;
         private HBoxContainer _hotbarContainer;
         private TextureRect[] _hotbarIcons;
         private Label[] _hotbarCounts;
         private ColorRect[] _hotbarDurabilityBars;
         private Button[] _hotbarSlots;
-        private VBoxContainer _startOverlay;
-        private Label _titleLabel;
-        private Label _controlsLabel;
+        private Control _startOverlay;
         private Button _playButton;
-        private VBoxContainer _touchControls;
-        private HBoxContainer _dpadContainer;
-        private Button _upButton;
-        private Button _leftButton;
-        private Button _downButton;
-        private Button _rightButton;
-        private VBoxContainer _actionPadContainer;
-        private Button _jumpButton;
-        private Button _mineButton;
-        private Button _placeButton;
+        private Control _touchControls;
 
         // State
         private InventorySystem _inventory;
@@ -51,14 +41,14 @@ namespace ToruVox
 
         public override void _Ready()
         {
-            // Create root control that fills the screen
+            Layer = 1;
             _root = new Control();
             _root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             _root.MouseFilter = Control.MouseFilterEnum.Ignore;
             AddChild(_root);
 
-            // Build UI elements
             BuildUI();
+            SetHudControlsEnabled(false);
         }
 
         public void Initialize(InventorySystem inventory, PlayerController player, Dictionary<int, ImageTexture> itemIcons)
@@ -67,33 +57,31 @@ namespace ToruVox
             _player = player;
             _itemIcons = itemIcons;
 
-            // Subscribe to events
             _inventory.OnInventoryChanged += RefreshHotbar;
-            _inventory.OnSelectedSlotChanged += (index) => RefreshHotbar();
+            _inventory.OnSelectedSlotChanged += _ => RefreshHotbar();
             _player.OnMiningProgressChanged += UpdateMiningProgress;
             _player.OnInteractHintChanged += UpdateInteractionHint;
 
-            // Initialize hotbar
             RefreshHotbar();
         }
 
         public void UpdateStats(Vector3 playerPos, int fps)
         {
-            _statsLabel.Text = $"XYZ: {playerPos.X:F1}, {playerPos.Y:F1}, {playerPos.Z:F1}\nFPS: {fps}";
+            if (_statsLabel != null)
+                _statsLabel.Text = $"XYZ: {playerPos.X:F1}, {playerPos.Y:F1}, {playerPos.Z:F1}\nFPS: {fps}";
         }
 
         public void RefreshHotbar()
         {
-            if (_inventory == null) return;
+            if (_inventory == null || _hotbarSlots == null) return;
 
             for (int i = 0; i < InventorySystem.HotbarSize; i++)
             {
                 var stack = _inventory.HotbarSlots[i];
-                
-                // Update icon
+
                 if (stack != null && stack.Id > 0)
                 {
-                    if (_itemIcons.TryGetValue(stack.Id, out var texture))
+                    if (_itemIcons != null && _itemIcons.TryGetValue(stack.Id, out var texture))
                     {
                         _hotbarIcons[i].Texture = texture;
                         _hotbarIcons[i].Visible = true;
@@ -103,7 +91,6 @@ namespace ToruVox
                         _hotbarIcons[i].Visible = false;
                     }
 
-                    // Update count label (hide if <= 1 for tools)
                     bool isTool = ItemRegistry.IsToolItem(stack.Id);
                     if (isTool && stack.Count <= 1)
                     {
@@ -115,27 +102,18 @@ namespace ToruVox
                         _hotbarCounts[i].Visible = true;
                     }
 
-                    // Update durability bar
                     float? ratio = _inventory.GetStackDurabilityRatio(stack);
-                    if (ratio.HasValue)
+                    if (ratio.HasValue && ratio.Value < 1f)
                     {
                         _hotbarDurabilityBars[i].Visible = true;
-                        _hotbarDurabilityBars[i].CustomMinimumSize = new Vector2(40, 4);
-                        _hotbarDurabilityBars[i].Size = new Vector2(40 * ratio.Value, 4);
+                        _hotbarDurabilityBars[i].Size = new Vector2(36f * ratio.Value, 3f);
 
-                        // Set color based on durability
                         if (ratio.Value > 0.5f)
-                        {
-                            _hotbarDurabilityBars[i].SelfModulate = new Color("#4ade80");
-                        }
+                            _hotbarDurabilityBars[i].Color = new Color("#4ade80");
                         else if (ratio.Value > 0.25f)
-                        {
-                            _hotbarDurabilityBars[i].SelfModulate = new Color("#facc15");
-                        }
+                            _hotbarDurabilityBars[i].Color = new Color("#facc15");
                         else
-                        {
-                            _hotbarDurabilityBars[i].SelfModulate = new Color("#ef4444");
-                        }
+                            _hotbarDurabilityBars[i].Color = new Color("#ef4444");
                     }
                     else
                     {
@@ -149,120 +127,205 @@ namespace ToruVox
                     _hotbarDurabilityBars[i].Visible = false;
                 }
 
-                // Update active slot highlight
-                if (i == _inventory.SelectedSlotIndex)
+                bool selected = (i == _inventory.SelectedSlotIndex);
+                var slotStyle = new StyleBoxFlat
                 {
-                    // Use theme overrides for styling
-                    var normalStyle = new StyleBoxFlat();
-                    normalStyle.BgColor = new Color(0.5f, 0.5f, 0.5f);
-                    _hotbarSlots[i].AddThemeStyleboxOverride("normal", normalStyle);
-                }
-                else
-                {
-                    var normalStyle = new StyleBoxFlat();
-                    normalStyle.BgColor = new Color(0, 0, 0, 0);
-                    _hotbarSlots[i].AddThemeStyleboxOverride("normal", normalStyle);
-                }
+                    BgColor = selected ? new Color(0.28f, 0.34f, 0.44f, 0.85f) : new Color(0.08f, 0.1f, 0.14f, 0.72f),
+                    BorderColor = selected ? Colors.White : new Color(1f, 1f, 1f, 0.3f),
+                    BorderWidthLeft = selected ? 2 : 1,
+                    BorderWidthRight = selected ? 2 : 1,
+                    BorderWidthTop = selected ? 2 : 1,
+                    BorderWidthBottom = selected ? 2 : 1,
+                    CornerRadiusTopLeft = 6,
+                    CornerRadiusTopRight = 6,
+                    CornerRadiusBottomLeft = 6,
+                    CornerRadiusBottomRight = 6
+                };
+                _hotbarSlots[i].AddThemeStyleboxOverride("normal", slotStyle);
+                _hotbarSlots[i].AddThemeStyleboxOverride("hover", slotStyle);
+                _hotbarSlots[i].AddThemeStyleboxOverride("pressed", slotStyle);
             }
         }
 
         public void SetHudControlsEnabled(bool enabled)
         {
-            // Enable/disable top HUD buttons
-            _inventoryButton.Disabled = !enabled;
-            _saveButton.Disabled = !enabled;
-            _newWorldButton.Disabled = !enabled;
+            if (_inventoryButton != null) _inventoryButton.Disabled = !enabled;
+            if (_saveButton != null) _saveButton.Disabled = !enabled;
+            if (_newWorldButton != null) _newWorldButton.Disabled = !enabled;
 
-            // Enable/disable touch controls
             if (_touchControls != null)
             {
-                _touchControls.Visible = enabled;
+                _touchControls.Visible = enabled && DisplayServer.IsTouchscreenAvailable();
             }
 
-            // Hide start overlay when enabled
             if (_startOverlay != null)
             {
-                _startOverlay.Visible = false;
+                _startOverlay.Visible = !enabled;
+                _startOverlay.MouseFilter = enabled ? Control.MouseFilterEnum.Ignore : Control.MouseFilterEnum.Stop;
+            }
+
+            if (!enabled && _playButton != null)
+            {
+                _playButton.Text = "Продолжить";
             }
         }
 
         private void BuildUI()
         {
-            // Top-left stats box
-            _statsBox = new PanelContainer();
-            _statsBox.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
-            _statsBox.CustomMinimumSize = new Vector2(200, 50);
-            var panelStyle = new StyleBoxFlat();
-            panelStyle.BgColor = new Color(0, 0, 0, 0.6f);
-            _statsBox.AddThemeStyleboxOverride("panel", panelStyle);
+            // 1. Top-left stats box
+            _statsBox = new PanelContainer
+            {
+                Position = new Vector2(12, 12),
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            var statsStyle = new StyleBoxFlat
+            {
+                BgColor = new Color(0f, 0f, 0f, 0.55f),
+                BorderColor = new Color(1f, 1f, 1f, 0.25f),
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                BorderWidthTop = 1,
+                BorderWidthBottom = 1,
+                CornerRadiusTopLeft = 8,
+                CornerRadiusTopRight = 8,
+                CornerRadiusBottomLeft = 8,
+                CornerRadiusBottomRight = 8,
+                ContentMarginLeft = 10,
+                ContentMarginRight = 10,
+                ContentMarginTop = 6,
+                ContentMarginBottom = 6
+            };
+            _statsBox.AddThemeStyleboxOverride("panel", statsStyle);
             _root.AddChild(_statsBox);
 
-            _statsLabel = new Label();
-            _statsLabel.Text = "XYZ: 0.0, 0.0, 0.0\nFPS: 0";
+            _statsLabel = new Label
+            {
+                Text = "XYZ: 0.0, 0.0, 0.0\nFPS: 60"
+            };
+            _statsLabel.AddThemeFontSizeOverride("font_size", 13);
             _statsBox.AddChild(_statsLabel);
 
-            // Top-right action bar
-            _actionBar = new HBoxContainer();
-            _actionBar.SetAnchorsPreset(Control.LayoutPreset.TopRight);
-            _actionBar.CustomMinimumSize = new Vector2(150, 30);
+            // 2. Top-right action bar (grows left from top-right corner)
+            _actionBar = new HBoxContainer
+            {
+                AnchorLeft = 1.0f,
+                AnchorRight = 1.0f,
+                AnchorTop = 0.0f,
+                AnchorBottom = 0.0f,
+                OffsetLeft = -330,
+                OffsetRight = -12,
+                OffsetTop = 12,
+                OffsetBottom = 48,
+                Alignment = BoxContainer.AlignmentMode.End
+            };
+            _actionBar.AddThemeConstantOverride("separation", 6);
             _root.AddChild(_actionBar);
 
-            _inventoryButton = CreateButton("Инвентарь (E)", () => OnOpenInventoryPressed?.Invoke());
+            _inventoryButton = CreateHudButton("Инвентарь (E)", () => OnOpenInventoryPressed?.Invoke());
             _actionBar.AddChild(_inventoryButton);
 
-            _saveButton = CreateButton("Код мира", () => OnOpenSaveModalPressed?.Invoke());
+            _saveButton = CreateHudButton("Код мира", () => OnOpenSaveModalPressed?.Invoke());
             _actionBar.AddChild(_saveButton);
 
-            _newWorldButton = CreateButton("Новый", () => OnNewWorldPressed?.Invoke());
+            _newWorldButton = CreateHudButton("Новый", () => OnNewWorldPressed?.Invoke());
             _actionBar.AddChild(_newWorldButton);
 
-            // Center crosshair
-            _crosshairH = new ColorRect();
-            _crosshairH.Color = new Color(1, 1, 1);
-            _crosshairH.Size = new Vector2(18, 2);
-            _crosshairH.AnchorLeft = 0.5f;
-            _crosshairH.AnchorRight = 0.5f;
-            _crosshairH.AnchorTop = 0.5f;
-            _crosshairH.AnchorBottom = 0.5f;
-            _crosshairH.MouseFilter = Control.MouseFilterEnum.Ignore;
+            // 3. Center crosshair (properly centered with negative offsets)
+            _crosshairH = new ColorRect
+            {
+                Color = new Color(1f, 1f, 1f, 0.88f),
+                AnchorLeft = 0.5f,
+                AnchorRight = 0.5f,
+                AnchorTop = 0.5f,
+                AnchorBottom = 0.5f,
+                OffsetLeft = -9,
+                OffsetRight = 9,
+                OffsetTop = -1,
+                OffsetBottom = 1,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
             _root.AddChild(_crosshairH);
 
-            _crosshairV = new ColorRect();
-            _crosshairV.Color = new Color(1, 1, 1);
-            _crosshairV.Size = new Vector2(2, 18);
-            _crosshairV.AnchorLeft = 0.5f;
-            _crosshairV.AnchorRight = 0.5f;
-            _crosshairV.AnchorTop = 0.5f;
-            _crosshairV.AnchorBottom = 0.5f;
-            _crosshairV.MouseFilter = Control.MouseFilterEnum.Ignore;
+            _crosshairV = new ColorRect
+            {
+                Color = new Color(1f, 1f, 1f, 0.88f),
+                AnchorLeft = 0.5f,
+                AnchorRight = 0.5f,
+                AnchorTop = 0.5f,
+                AnchorBottom = 0.5f,
+                OffsetLeft = -1,
+                OffsetRight = 1,
+                OffsetTop = -9,
+                OffsetBottom = 9,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
             _root.AddChild(_crosshairV);
 
-            // Mining progress bar and interaction hint
-            _miningProgressBar = new ProgressBar();
-            _miningProgressBar.Size = new Vector2(84, 8);
-            _miningProgressBar.AnchorLeft = 0.5f;
-            _miningProgressBar.AnchorRight = 0.5f;
-            _miningProgressBar.AnchorTop = 0.5f;
-            _miningProgressBar.AnchorBottom = 0.5f;
-            _miningProgressBar.Visible = false;
+            // 4. Mining progress bar & interaction hint below crosshair
+            _miningProgressBar = new ProgressBar
+            {
+                AnchorLeft = 0.5f,
+                AnchorRight = 0.5f,
+                AnchorTop = 0.5f,
+                AnchorBottom = 0.5f,
+                OffsetLeft = -45,
+                OffsetRight = 45,
+                OffsetTop = 18,
+                OffsetBottom = 26,
+                ShowPercentage = false,
+                Visible = false,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
             _root.AddChild(_miningProgressBar);
 
-            _interactionHintLabel = new Label();
-            _interactionHintLabel.Size = new Vector2(200, 30);
-            _interactionHintLabel.AnchorLeft = 0.5f;
-            _interactionHintLabel.AnchorRight = 0.5f;
-            _interactionHintLabel.AnchorTop = 0.5f;
-            _interactionHintLabel.AnchorBottom = 0.5f;
-            _interactionHintLabel.Visible = false;
+            _interactionHintLabel = new Label
+            {
+                AnchorLeft = 0.5f,
+                AnchorRight = 0.5f,
+                AnchorTop = 0.5f,
+                AnchorBottom = 0.5f,
+                OffsetLeft = -140,
+                OffsetRight = 140,
+                OffsetTop = 28,
+                OffsetBottom = 50,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Modulate = new Color(0.99f, 0.88f, 0.28f),
+                Visible = false,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            _interactionHintLabel.AddThemeFontSizeOverride("font_size", 13);
             _root.AddChild(_interactionHintLabel);
 
-            // Bottom hotbar
+            // 5. Bottom-center hotbar (7 slots)
+            _hotbarWrapper = new PanelContainer
+            {
+                AnchorLeft = 0.5f,
+                AnchorRight = 0.5f,
+                AnchorTop = 1.0f,
+                AnchorBottom = 1.0f,
+                OffsetLeft = -176,
+                OffsetRight = 176,
+                OffsetTop = -66,
+                OffsetBottom = -12
+            };
+            var hbBgStyle = new StyleBoxFlat
+            {
+                BgColor = new Color(0f, 0f, 0f, 0.55f),
+                CornerRadiusTopLeft = 10,
+                CornerRadiusTopRight = 10,
+                CornerRadiusBottomLeft = 10,
+                CornerRadiusBottomRight = 10,
+                ContentMarginLeft = 6,
+                ContentMarginRight = 6,
+                ContentMarginTop = 5,
+                ContentMarginBottom = 5
+            };
+            _hotbarWrapper.AddThemeStyleboxOverride("panel", hbBgStyle);
+            _root.AddChild(_hotbarWrapper);
+
             _hotbarContainer = new HBoxContainer();
-            _hotbarContainer.SetAnchorsPreset(Control.LayoutPreset.TopLeft); // Use TopLeft instead of BottomCenter
-            _hotbarContainer.AnchorRight = 1.0f; // Align to right edge
-            _hotbarContainer.AnchorBottom = 1.0f; // Align to bottom edge
-            _hotbarContainer.CustomMinimumSize = new Vector2(308, 44);
-            _root.AddChild(_hotbarContainer);
+            _hotbarContainer.AddThemeConstantOverride("separation", 5);
+            _hotbarWrapper.AddChild(_hotbarContainer);
 
             _hotbarSlots = new Button[InventorySystem.HotbarSize];
             _hotbarIcons = new TextureRect[InventorySystem.HotbarSize];
@@ -271,191 +334,265 @@ namespace ToruVox
 
             for (int i = 0; i < InventorySystem.HotbarSize; i++)
             {
-                // Slot panel
-                var slotPanel = new Button();
-                slotPanel.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-                slotPanel.CustomMinimumSize = new Vector2(44, 44);
-                
-                // Create style boxes for different states
-                var normalStyle = new StyleBoxFlat();
-                normalStyle.BgColor = new Color(0, 0, 0, 0.5f);
-                slotPanel.AddThemeStyleboxOverride("normal", normalStyle);
-                
-                var hoverStyle = new StyleBoxFlat();
-                hoverStyle.BgColor = new Color(0.2f, 0.2f, 0.2f, 0.7f);
-                slotPanel.AddThemeStyleboxOverride("hover", hoverStyle);
-                
-                var pressedStyle = new StyleBoxFlat();
-                pressedStyle.BgColor = new Color(0.3f, 0.3f, 0.3f, 0.8f);
-                slotPanel.AddThemeStyleboxOverride("pressed", pressedStyle);
-                
-                slotPanel.Pressed += () => _inventory.SelectSlot(i);
-                _hotbarContainer.AddChild(slotPanel);
-                _hotbarSlots[i] = slotPanel;
+                int capturedIdx = i;
+                var slotBtn = new Button
+                {
+                    CustomMinimumSize = new Vector2(44, 44),
+                    FocusMode = Control.FocusModeEnum.None
+                };
+                slotBtn.Pressed += () => _inventory?.SelectSlot(capturedIdx);
+                _hotbarContainer.AddChild(slotBtn);
+                _hotbarSlots[i] = slotBtn;
 
-                // Slot number label
-                var slotNumberLabel = new Label();
-                slotNumberLabel.Text = (i + 1).ToString();
-                slotNumberLabel.HorizontalAlignment = HorizontalAlignment.Center;
-                slotNumberLabel.VerticalAlignment = VerticalAlignment.Top;
-                slotNumberLabel.CustomMinimumSize = new Vector2(44, 10);
-                slotPanel.AddChild(slotNumberLabel);
+                var numLbl = new Label
+                {
+                    Text = (i + 1).ToString(),
+                    Position = new Vector2(4, 1),
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                numLbl.AddThemeFontSizeOverride("font_size", 10);
+                slotBtn.AddChild(numLbl);
 
-                // Icon texture
-                var icon = new TextureRect();
-                icon.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
-                icon.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
-                icon.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
-                icon.CustomMinimumSize = new Vector2(28, 28);
-                icon.AnchorLeft = 0.5f;
-                icon.AnchorRight = 0.5f;
-                icon.AnchorTop = 0.5f;
-                icon.AnchorBottom = 0.5f;
-                slotPanel.AddChild(icon);
+                var icon = new TextureRect
+                {
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                    Position = new Vector2(8, 8),
+                    Size = new Vector2(28, 28),
+                    Visible = false,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                slotBtn.AddChild(icon);
                 _hotbarIcons[i] = icon;
 
-                // Count label
-                var countLabel = new Label();
-                countLabel.HorizontalAlignment = HorizontalAlignment.Right;
-                countLabel.VerticalAlignment = VerticalAlignment.Bottom;
-                countLabel.CustomMinimumSize = new Vector2(30, 15);
-                slotPanel.AddChild(countLabel);
-                _hotbarCounts[i] = countLabel;
+                var countLbl = new Label
+                {
+                    Position = new Vector2(2, 24),
+                    Size = new Vector2(39, 16),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Visible = false,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                countLbl.AddThemeFontSizeOverride("font_size", 11);
+                slotBtn.AddChild(countLbl);
+                _hotbarCounts[i] = countLbl;
 
-                // Durability bar
-                var durabilityBar = new ColorRect();
-                durabilityBar.CustomMinimumSize = new Vector2(40, 4);
-                durabilityBar.AnchorLeft = 0.5f;
-                durabilityBar.AnchorRight = 0.5f;
-                durabilityBar.AnchorTop = 1.0f;
-                durabilityBar.AnchorBottom = 1.0f;
-                durabilityBar.Visible = false;
-                slotPanel.AddChild(durabilityBar);
-                _hotbarDurabilityBars[i] = durabilityBar;
+                var durBg = new ColorRect
+                {
+                    Color = new Color(0f, 0f, 0f, 0.8f),
+                    Position = new Vector2(4, 38),
+                    Size = new Vector2(36, 3),
+                    Visible = false,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                slotBtn.AddChild(durBg);
+
+                var durFill = new ColorRect
+                {
+                    Color = new Color("#4ade80"),
+                    Position = Vector2.Zero,
+                    Size = new Vector2(36, 3),
+                    Visible = false,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                durBg.AddChild(durFill);
+                _hotbarDurabilityBars[i] = durFill;
             }
 
-            // Mobile touch controls
+            // 6. Mobile touch controls (only visible on touchscreen devices)
             if (DisplayServer.IsTouchscreenAvailable())
             {
-                _touchControls = new VBoxContainer();
+                _touchControls = new Control
+                {
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
                 _touchControls.SetAnchorsPreset(Control.LayoutPreset.FullRect);
                 _root.AddChild(_touchControls);
 
-                // D-pad container
-                _dpadContainer = new HBoxContainer();
-                _dpadContainer.SetAnchorsPreset(Control.LayoutPreset.BottomLeft);
-                _dpadContainer.CustomMinimumSize = new Vector2(100, 100);
-                _touchControls.AddChild(_dpadContainer);
+                var dpad = new Control
+                {
+                    AnchorLeft = 0f,
+                    AnchorRight = 0f,
+                    AnchorTop = 1f,
+                    AnchorBottom = 1f,
+                    OffsetLeft = 16,
+                    OffsetRight = 148,
+                    OffsetTop = -210,
+                    OffsetBottom = -78,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                _touchControls.AddChild(dpad);
 
-                _upButton = CreateTouchButton("W", () => { _player.MoveForward = true; }, () => { _player.MoveForward = false; });
-                _dpadContainer.AddChild(_upButton);
+                var btnW = CreateTouchButton("W", () => _player.MoveForward = true, () => _player.MoveForward = false);
+                btnW.Position = new Vector2(44, 0);
+                dpad.AddChild(btnW);
 
-                _leftButton = CreateTouchButton("A", () => { _player.MoveLeft = true; }, () => { _player.MoveLeft = false; });
-                _dpadContainer.AddChild(_leftButton);
+                var btnA = CreateTouchButton("A", () => _player.MoveLeft = true, () => _player.MoveLeft = false);
+                btnA.Position = new Vector2(0, 44);
+                dpad.AddChild(btnA);
 
-                _downButton = CreateTouchButton("S", () => { _player.MoveBackward = true; }, () => { _player.MoveBackward = false; });
-                _dpadContainer.AddChild(_downButton);
+                var btnS = CreateTouchButton("S", () => _player.MoveBackward = true, () => _player.MoveBackward = false);
+                btnS.Position = new Vector2(44, 88);
+                dpad.AddChild(btnS);
 
-                _rightButton = CreateTouchButton("D", () => { _player.MoveRight = true; }, () => { _player.MoveRight = false; });
-                _dpadContainer.AddChild(_rightButton);
+                var btnD = CreateTouchButton("D", () => _player.MoveRight = true, () => _player.MoveRight = false);
+                btnD.Position = new Vector2(88, 44);
+                dpad.AddChild(btnD);
 
-                // Action pad container
-                _actionPadContainer = new VBoxContainer();
-                _actionPadContainer.SetAnchorsPreset(Control.LayoutPreset.BottomRight);
-                _actionPadContainer.CustomMinimumSize = new Vector2(100, 100);
-                _touchControls.AddChild(_actionPadContainer);
+                var actionPad = new VBoxContainer
+                {
+                    AnchorLeft = 1f,
+                    AnchorRight = 1f,
+                    AnchorTop = 1f,
+                    AnchorBottom = 1f,
+                    OffsetLeft = -106,
+                    OffsetRight = -16,
+                    OffsetTop = -220,
+                    OffsetBottom = -78
+                };
+                actionPad.AddThemeConstantOverride("separation", 8);
+                _touchControls.AddChild(actionPad);
 
-                _jumpButton = CreateTouchButton("Прыжок", () => { _player.JumpPressed = true; }, () => { _player.JumpPressed = false; });
-                _actionPadContainer.AddChild(_jumpButton);
-
-                _mineButton = CreateTouchButton("Ломать", () => { _player.TriggerPrimaryActionDown(); }, () => { _player.TriggerPrimaryActionUp(); });
-                _actionPadContainer.AddChild(_mineButton);
-
-                _placeButton = CreateTouchButton("Ставить", () => { _player.TriggerSecondaryAction(); });
-                _actionPadContainer.AddChild(_placeButton);
+                actionPad.AddChild(CreateTouchButton("Прыжок", () => _player.JumpPressed = true, () => _player.JumpPressed = false, 88, 42));
+                actionPad.AddChild(CreateTouchButton("Ломать", () => _player.TriggerPrimaryActionDown(), () => _player.TriggerPrimaryActionUp(), 88, 42));
+                actionPad.AddChild(CreateTouchButton("Ставить", () => _player.TriggerSecondaryAction(), null, 88, 42));
             }
 
-            // Start overlay
-            _startOverlay = new VBoxContainer();
+            // 7. Start / Pause Overlay
+            _startOverlay = new Control
+            {
+                Visible = true,
+                MouseFilter = Control.MouseFilterEnum.Stop
+            };
             _startOverlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-            _startOverlay.Visible = true;
             _root.AddChild(_startOverlay);
 
-            var overlayBg = new ColorRect();
-            overlayBg.Color = new Color(0, 0, 0, 0.65f);
+            var overlayBg = new ColorRect
+            {
+                Color = new Color(0f, 0f, 0f, 0.68f),
+                MouseFilter = Control.MouseFilterEnum.Stop
+            };
             overlayBg.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             _startOverlay.AddChild(overlayBg);
 
-            var titleContainer = new VBoxContainer();
-            _startOverlay.AddChild(titleContainer);
+            var centerBox = new CenterContainer
+            {
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            centerBox.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            _startOverlay.AddChild(centerBox);
 
-            _titleLabel = new Label();
-            _titleLabel.Text = "TORUVOX";
-            _titleLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            _titleLabel.VerticalAlignment = VerticalAlignment.Center;
-            _titleLabel.CustomMinimumSize = new Vector2(300, 50);
-            titleContainer.AddChild(_titleLabel);
+            var menuVBox = new VBoxContainer
+            {
+                CustomMinimumSize = new Vector2(420, 0),
+                Alignment = BoxContainer.AlignmentMode.Center
+            };
+            menuVBox.AddThemeConstantOverride("separation", 16);
+            centerBox.AddChild(menuVBox);
 
-            _controlsLabel = new Label();
-            _controlsLabel.Text = "Управление:\nWASD - движение\nПробел - прыжок\nЛКМ - ломать\nПКМ - ставить\nE - переключение слотов";
-            _controlsLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            _controlsLabel.VerticalAlignment = VerticalAlignment.Center;
-            _controlsLabel.CustomMinimumSize = new Vector2(300, 100);
-            titleContainer.AddChild(_controlsLabel);
+            var titleLbl = new Label
+            {
+                Text = "TORUVOX",
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            titleLbl.AddThemeFontSizeOverride("font_size", 36);
+            menuVBox.AddChild(titleLbl);
 
-            _playButton = CreateButton("Играть", () => OnPlayPressed?.Invoke());
-            _startOverlay.AddChild(_playButton);
+            var controlsLbl = new Label
+            {
+                Text = "Исследуйте пещеры, добывайте уголь, железо, золото и алмазы.\nWASD — ходьба • Пробел — прыжок • Esc — пауза\nE — инвентарь/крафт • 1–7 / Колёсико — хотбар",
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            controlsLbl.AddThemeFontSizeOverride("font_size", 14);
+            menuVBox.AddChild(controlsLbl);
+
+            _playButton = new Button
+            {
+                Text = "Играть",
+                CustomMinimumSize = new Vector2(200, 48),
+                SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter
+            };
+            _playButton.AddThemeFontSizeOverride("font_size", 18);
+            var playStyle = new StyleBoxFlat
+            {
+                BgColor = new Color(0.086f, 0.639f, 0.29f),
+                CornerRadiusTopLeft = 8,
+                CornerRadiusTopRight = 8,
+                CornerRadiusBottomLeft = 8,
+                CornerRadiusBottomRight = 8
+            };
+            _playButton.AddThemeStyleboxOverride("normal", playStyle);
+            _playButton.Pressed += () => OnPlayPressed?.Invoke();
+            menuVBox.AddChild(_playButton);
         }
 
-        private Button CreateButton(string text, Action onClick)
+        private Button CreateHudButton(string text, Action onClick)
         {
-            var button = new Button();
-            button.Text = text;
-            button.CustomMinimumSize = new Vector2(50, 30);
-            button.Pressed += onClick;
-            return button;
+            var btn = new Button
+            {
+                Text = text,
+                CustomMinimumSize = new Vector2(0, 34),
+                FocusMode = Control.FocusModeEnum.None
+            };
+            var style = new StyleBoxFlat
+            {
+                BgColor = new Color(0f, 0f, 0f, 0.55f),
+                BorderColor = new Color(1f, 1f, 1f, 0.55f),
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                BorderWidthTop = 1,
+                BorderWidthBottom = 1,
+                CornerRadiusTopLeft = 8,
+                CornerRadiusTopRight = 8,
+                CornerRadiusBottomLeft = 8,
+                CornerRadiusBottomRight = 8,
+                ContentMarginLeft = 10,
+                ContentMarginRight = 10
+            };
+            btn.AddThemeStyleboxOverride("normal", style);
+            btn.Pressed += onClick;
+            return btn;
         }
 
-        private Button CreateTouchButton(string text, Action onPressed, Action onReleased = null)
+        private Button CreateTouchButton(string text, Action onDown, Action onUp = null, int w = 42, int h = 42)
         {
-            var button = new Button();
-            button.Text = text;
-            button.CustomMinimumSize = new Vector2(40, 40);
-            
-            // Create style boxes for different states
-            var normalStyle = new StyleBoxFlat();
-            normalStyle.BgColor = new Color(0.3f, 0.3f, 0.3f, 0.7f);
-            button.AddThemeStyleboxOverride("normal", normalStyle);
-            
-            var hoverStyle = new StyleBoxFlat();
-            hoverStyle.BgColor = new Color(0.4f, 0.4f, 0.4f, 0.8f);
-            button.AddThemeStyleboxOverride("hover", hoverStyle);
-            
-            var pressedStyle = new StyleBoxFlat();
-            pressedStyle.BgColor = new Color(0.5f, 0.5f, 0.5f, 0.9f);
-            button.AddThemeStyleboxOverride("pressed", pressedStyle);
-            
-            if (onPressed != null)
+            var btn = new Button
             {
-                button.ButtonDown += onPressed;
-            }
-            
-            if (onReleased != null)
+                Text = text,
+                CustomMinimumSize = new Vector2(w, h),
+                Size = new Vector2(w, h),
+                FocusMode = Control.FocusModeEnum.None
+            };
+            var style = new StyleBoxFlat
             {
-                button.ButtonUp += onReleased;
-            }
-            
-            return button;
+                BgColor = new Color(1f, 1f, 1f, 0.28f),
+                BorderColor = new Color(1f, 1f, 1f, 0.6f),
+                BorderWidthLeft = 2,
+                BorderWidthRight = 2,
+                BorderWidthTop = 2,
+                BorderWidthBottom = 2,
+                CornerRadiusTopLeft = 8,
+                CornerRadiusTopRight = 8,
+                CornerRadiusBottomLeft = 8,
+                CornerRadiusBottomRight = 8
+            };
+            btn.AddThemeStyleboxOverride("normal", style);
+            if (onDown != null) btn.ButtonDown += onDown;
+            if (onUp != null) btn.ButtonUp += onUp;
+            return btn;
         }
 
         private void UpdateMiningProgress(float progress)
         {
-            _miningProgressBar.Visible = progress > 0;
-            _miningProgressBar.Value = progress * 100;
+            if (_miningProgressBar == null) return;
+            _miningProgressBar.Visible = progress > 0f;
+            _miningProgressBar.Value = progress * 100f;
         }
 
         private void UpdateInteractionHint(string hint)
         {
+            if (_interactionHintLabel == null) return;
             _interactionHintLabel.Visible = !string.IsNullOrEmpty(hint);
             _interactionHintLabel.Text = hint;
         }

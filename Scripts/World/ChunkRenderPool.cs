@@ -13,6 +13,8 @@ namespace ToruVox
         private BoxMesh _cloudBoxMesh;
         private StandardMaterial3D _cloudMaterial;
         private Rid _cloudInstanceRid;
+        private float _cloudDrift;
+        private readonly (float bx, float by, float bz, int sx, float sy, int sz)[] _cloudData;
         private readonly Dictionary<Vector2I, ActiveChunkRender> _activeChunks;
         private readonly Stack<PoolEntry> _solidPool;
         private readonly Stack<PoolEntry> _glassPool;
@@ -24,7 +26,6 @@ namespace ToruVox
             _solidPool = new Stack<PoolEntry>();
             _glassPool = new Stack<PoolEntry>();
 
-            // Create shader materials
             var opaqueShader = new Shader();
             opaqueShader.Code = @"
                 shader_type spatial;
@@ -116,50 +117,70 @@ namespace ToruVox
             _glassMaterial.Shader = glassShader;
             _glassMaterial.SetShaderParameter("uAtlas", atlasTexture);
 
-            // Initialize cloud MultiMesh
-            _cloudMaterial = new StandardMaterial3D()
+            _cloudMaterial = new StandardMaterial3D
             {
-                AlbedoColor = new Color(1f, 1f, 1f, 0.82f),
-                RenderPriority = 1
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                AlbedoColor = new Color(1f, 1f, 1f, 0.82f)
             };
-            
-            _cloudBoxMesh = new BoxMesh()
+
+            _cloudBoxMesh = new BoxMesh
             {
                 Size = Vector3.One,
                 Material = _cloudMaterial
             };
-            
-            _cloudMultiMesh = new MultiMesh()
+
+            _cloudMultiMesh = new MultiMesh
             {
                 TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
                 InstanceCount = 36,
                 Mesh = _cloudBoxMesh
             };
-            
+
+            _cloudData = new (float, float, float, int, float, int)[36];
+            var rng = new Random(42);
+            for (int i = 0; i < 36; i++)
+            {
+                _cloudData[i] = (
+                    (float)(rng.NextDouble() - 0.5) * 140f,
+                    52f + (float)rng.NextDouble() * 4f,
+                    (float)(rng.NextDouble() - 0.5) * 140f,
+                    6 + rng.Next(8),
+                    1.4f,
+                    4 + rng.Next(6)
+                );
+            }
+
             _cloudInstanceRid = RenderingServer.InstanceCreate2(_cloudMultiMesh.GetRid(), worldScenarioRid);
             RenderingServer.InstanceSetVisible(_cloudInstanceRid, true);
         }
 
         public void ApplyChunkMesh(Vector2I chunkCoord, ChunkMeshBuffers solidBuffers, ChunkMeshBuffers glassBuffers)
         {
-            // Release existing entry for this chunk
             ReleaseChunk(chunkCoord);
 
             PoolEntry solidEntry = null;
             PoolEntry glassEntry = null;
+            var worldPos = new Vector3(chunkCoord.X * ItemRegistry.ChunkSize, 0f, chunkCoord.Y * ItemRegistry.ChunkSize);
+            var chunkTransform = new Transform3D(Basis.Identity, worldPos);
+            var chunkAabb = new Aabb(Vector3.Zero, new Vector3(ItemRegistry.ChunkSize, ItemRegistry.ChunkHeight, ItemRegistry.ChunkSize));
 
-            if (!solidBuffers.IsEmpty)
+            if (solidBuffers != null && !solidBuffers.IsEmpty)
             {
                 solidEntry = AcquirePoolEntry(false);
                 ApplyBuffers(solidEntry, solidBuffers, false);
-                _solidPool.Push(solidEntry);
+                RenderingServer.MeshSetCustomAabb(solidEntry.MeshRid, chunkAabb);
+                RenderingServer.InstanceSetTransform(solidEntry.InstanceRid, chunkTransform);
+                RenderingServer.InstanceSetVisible(solidEntry.InstanceRid, true);
             }
 
-            if (!glassBuffers.IsEmpty)
+            if (glassBuffers != null && !glassBuffers.IsEmpty)
             {
                 glassEntry = AcquirePoolEntry(true);
                 ApplyBuffers(glassEntry, glassBuffers, true);
-                _glassPool.Push(glassEntry);
+                RenderingServer.MeshSetCustomAabb(glassEntry.MeshRid, chunkAabb);
+                RenderingServer.InstanceSetTransform(glassEntry.InstanceRid, chunkTransform);
+                RenderingServer.InstanceSetVisible(glassEntry.InstanceRid, true);
             }
 
             if (solidEntry != null || glassEntry != null)
@@ -177,14 +198,10 @@ namespace ToruVox
             if (_activeChunks.TryGetValue(chunkCoord, out var entry))
             {
                 if (entry.SolidEntry != null)
-                {
-                    ReleasePoolEntry(entry.SolidEntry);
-                }
+                    ReleasePoolEntry(entry.SolidEntry, false);
 
                 if (entry.GlassEntry != null)
-                {
-                    ReleasePoolEntry(entry.GlassEntry);
-                }
+                    ReleasePoolEntry(entry.GlassEntry, true);
 
                 _activeChunks.Remove(chunkCoord);
             }
@@ -195,14 +212,10 @@ namespace ToruVox
             foreach (var kvp in _activeChunks)
             {
                 if (kvp.Value.SolidEntry != null)
-                {
-                    ReleasePoolEntry(kvp.Value.SolidEntry);
-                }
+                    ReleasePoolEntry(kvp.Value.SolidEntry, false);
 
                 if (kvp.Value.GlassEntry != null)
-                {
-                    ReleasePoolEntry(kvp.Value.GlassEntry);
-                }
+                    ReleasePoolEntry(kvp.Value.GlassEntry, true);
             }
 
             _activeChunks.Clear();
@@ -210,88 +223,48 @@ namespace ToruVox
 
         public void UpdateClouds(float delta, Vector3 playerPos)
         {
-            // This is a simplified version of the JavaScript implementation
-            // In a real implementation, you would need to maintain cloud data and update transforms
-            // For now, we'll just demonstrate the structure
-            var cloudData = new List<(float bx, float by, float bz, int sx, int sy, int sz)>();
-            
-            for (int i = 0; i < 36; i++)
+            _cloudDrift = (_cloudDrift + delta * 1.2f) % 140f;
+            for (int i = 0; i < _cloudData.Length; i++)
             {
-                cloudData.Add((
-                    (i * 10) % 140 - 70,
-                    52 + (i * 5) % 4,
-                    (i * 15) % 140 - 70,
-                    6 + i % 8,
-                    1,
-                    4 + i % 6
-                ));
-            }
-
-            for (int i = 0; i < cloudData.Count; i++)
-            {
-                var c = cloudData[i];
-                var x = playerPos.X + ((c.bx - playerPos.X + 70) % 140 + 140) % 140 - 70;
-                var z = playerPos.Z + ((c.bz - playerPos.Z + 70) % 140 + 140) % 140 - 70;
-                
-                var transform = new Transform3D(
-                    new Basis(),
-                    new Vector3(x, c.by, z)
-                );
-                
-                transform = transform.Scaled(new Vector3(c.sx, c.sy, c.sz));
-                _cloudMultiMesh.SetInstanceTransform(i, transform);
+                var c = _cloudData[i];
+                float wx = playerPos.X + (((c.bx + _cloudDrift - playerPos.X + 70f) % 140f) + 140f) % 140f - 70f;
+                float wz = playerPos.Z + (((c.bz - playerPos.Z + 70f) % 140f) + 140f) % 140f - 70f;
+                var xform = new Transform3D(Basis.Identity.Scaled(new Vector3(c.sx, c.sy, c.sz)), new Vector3(wx, c.by, wz));
+                _cloudMultiMesh.SetInstanceTransform(i, xform);
             }
         }
 
         public void Dispose()
         {
             ReleaseAllChunks();
-            
-            // Free all pooled Rid entries
+
             while (_solidPool.Count > 0)
             {
                 var entry = _solidPool.Pop();
-                RenderingServer.FreeRid(entry.MeshRid);
-                RenderingServer.FreeRid(entry.InstanceRid);
+                if (entry.MeshRid.IsValid) RenderingServer.FreeRid(entry.MeshRid);
+                if (entry.InstanceRid.IsValid) RenderingServer.FreeRid(entry.InstanceRid);
             }
-            
+
             while (_glassPool.Count > 0)
             {
                 var entry = _glassPool.Pop();
-                RenderingServer.FreeRid(entry.MeshRid);
-                RenderingServer.FreeRid(entry.InstanceRid);
+                if (entry.MeshRid.IsValid) RenderingServer.FreeRid(entry.MeshRid);
+                if (entry.InstanceRid.IsValid) RenderingServer.FreeRid(entry.InstanceRid);
             }
-            
-            // Free materials
-            RenderingServer.FreeRid(_opaqueMaterial.Shader.GetRid());
-            RenderingServer.FreeRid(_glassMaterial.Shader.GetRid());
-            
-            // Free cloud resources - only free RIDs created via RenderingServer.MeshCreate() or RenderingServer.InstanceCreate2()
-            // _cloudMultiMesh is a managed resource, so we don't call FreeRid on it
-            RenderingServer.FreeRid(_cloudInstanceRid);
+
+            if (_cloudInstanceRid.IsValid)
+                RenderingServer.FreeRid(_cloudInstanceRid);
         }
 
         private PoolEntry AcquirePoolEntry(bool isGlass)
         {
-            if (isGlass)
-            {
-                if (_glassPool.Count > 0)
-                {
-                    return _glassPool.Pop();
-                }
-            }
-            else
-            {
-                if (_solidPool.Count > 0)
-                {
-                    return _solidPool.Pop();
-                }
-            }
+            var pool = isGlass ? _glassPool : _solidPool;
+            if (pool.Count > 0)
+                return pool.Pop();
 
-            // Create new entry
             var meshRid = RenderingServer.MeshCreate();
             var instanceRid = RenderingServer.InstanceCreate2(meshRid, _scenarioRid);
-            
+
             return new PoolEntry
             {
                 MeshRid = meshRid,
@@ -303,18 +276,20 @@ namespace ToruVox
         {
             RenderingServer.MeshClear(entry.MeshRid);
             RenderingServer.MeshAddSurfaceFromArrays(entry.MeshRid, RenderingServer.PrimitiveType.Triangles, buffers.ToGodotMeshArrays());
-            
+
             var material = isGlass ? _glassMaterial : _opaqueMaterial;
             RenderingServer.MeshSurfaceSetMaterial(entry.MeshRid, 0, material.GetRid());
         }
 
-        private void ReleasePoolEntry(PoolEntry entry)
+        private void ReleasePoolEntry(PoolEntry entry, bool isGlass)
         {
             RenderingServer.InstanceSetVisible(entry.InstanceRid, false);
             RenderingServer.MeshClear(entry.MeshRid);
-            
-            // Return to pool
-            _glassPool.Push(entry);
+
+            if (isGlass)
+                _glassPool.Push(entry);
+            else
+                _solidPool.Push(entry);
         }
 
         private sealed class PoolEntry
