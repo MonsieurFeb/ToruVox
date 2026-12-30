@@ -18,4 +18,6 @@ namespace ToruVox.Core.API
     public sealed record PlaceBlockCommand(WorldBlockPos Pos, uint BlockRuntimeId) : IClientCommand;
     
     public sealed record ToggleFlyCommand() : IClientCommand;
+    
+    public record InputStateCommand(int SequenceId, float MoveForward, float MoveRight, float Yaw, float Pitch, bool Jump, bool Sneak, float DeltaTime) : IClientCommand;
 }

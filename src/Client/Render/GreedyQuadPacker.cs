@@ -3,12 +3,14 @@ using Godot;
 
 namespace ToruVox.Client.Render;
 
-// Bit-packs quad vertices into uint and unpacks them into Godot mesh arrays
+public readonly record struct VertexLight(float Sky, float Block, float Ao);
+
 public static class GreedyQuadPacker
 {
     public static void AppendQuad(
         uint[] packed, int[] indices, int quadIndex, int maskVal,
-        int[] origin, int d, int u, int v, int w, int h)
+        int[] origin, int d, int u, int v, int w, int h,
+        VertexLight[] quadLights, VertexLight[] vertexLights)
     {
         bool back = maskVal < 0;
         int absC = Math.Abs(maskVal);
@@ -36,28 +38,44 @@ public static class GreedyQuadPacker
         packed[bV + 2] = PackVertex(x2, y2, z2, fIdx, texId, u2, v2);
         packed[bV + 3] = PackVertex(x3, y3, z3, fIdx, texId, u3, v3);
 
+        quadLights[bV]     = vertexLights[0];
+        quadLights[bV + 1] = vertexLights[1];
+        quadLights[bV + 2] = vertexLights[2];
+        quadLights[bV + 3] = vertexLights[3];
+
+        // Переворот диагонали квада для устранения артефактов интерполяции Vertex AO
+        bool flipDiag = (vertexLights[0].Ao + vertexLights[2].Ao) < (vertexLights[1].Ao + vertexLights[3].Ao);
+
         int bI = quadIndex * 6;
         if (back)
         {
-            indices[bI]     = bV;
-            indices[bI + 1] = bV + 1;
-            indices[bI + 2] = bV + 2;
-            indices[bI + 3] = bV;
-            indices[bI + 4] = bV + 2;
-            indices[bI + 5] = bV + 3;
+            if (!flipDiag)
+            {
+                indices[bI]     = bV;     indices[bI + 1] = bV + 1; indices[bI + 2] = bV + 2;
+                indices[bI + 3] = bV;     indices[bI + 4] = bV + 2; indices[bI + 5] = bV + 3;
+            }
+            else
+            {
+                indices[bI]     = bV + 1; indices[bI + 1] = bV + 2; indices[bI + 2] = bV + 3;
+                indices[bI + 3] = bV + 1; indices[bI + 4] = bV + 3; indices[bI + 5] = bV;
+            }
         }
         else
         {
-            indices[bI]     = bV;
-            indices[bI + 1] = bV + 2;
-            indices[bI + 2] = bV + 1;
-            indices[bI + 3] = bV;
-            indices[bI + 4] = bV + 3;
-            indices[bI + 5] = bV + 2;
+            if (!flipDiag)
+            {
+                indices[bI]     = bV;     indices[bI + 1] = bV + 2; indices[bI + 2] = bV + 1;
+                indices[bI + 3] = bV;     indices[bI + 4] = bV + 3; indices[bI + 5] = bV + 2;
+            }
+            else
+            {
+                indices[bI]     = bV + 1; indices[bI + 1] = bV + 3; indices[bI + 2] = bV + 2;
+                indices[bI + 3] = bV + 1; indices[bI + 4] = bV;     indices[bI + 5] = bV + 3;
+            }
         }
     }
 
-    public static ChunkMeshBuffers UnpackBuffers(uint[] packed, int[] indices, int quadCount)
+    public static ChunkMeshBuffers UnpackBuffers(uint[] packed, int[] indices, VertexLight[] quadLights, int quadCount)
     {
         var vertices = new Vector3[quadCount * 4];
         var uvs = new Vector2[quadCount * 4];
@@ -79,15 +97,18 @@ public static class GreedyQuadPacker
             vertices[i] = new Vector3(x, y, z);
             uvs[i] = new Vector2(uvX, uvY);
 
-            float shade = fIdx switch
+            float faceShade = fIdx switch
             {
-                2 => 1.00f,
-                3 => 0.52f,
-                4 => 0.90f,
-                5 => 0.76f,
-                _ => 0.84f
+                2 => 1.00f, // +Y (верх)
+                3 => 0.52f, // -Y (низ)
+                4 => 0.90f, // +Z
+                5 => 0.76f, // -Z
+                _ => 0.84f  // +/-X
             };
-            colors[i] = new Color(texId / 63.0f, shade, 0f, 1f);
+
+            var light = quadLights[i];
+            // R = texId, G = SkyLight (0..1), B = BlockLight (0..1), A = AO * направленное затемнение грани
+            colors[i] = new Color(texId / 63.0f, light.Sky, light.Block, light.Ao * faceShade);
         }
 
         return new ChunkMeshBuffers

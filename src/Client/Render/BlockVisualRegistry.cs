@@ -5,7 +5,19 @@ using ToruVox.Core.Registries;
 namespace ToruVox.Client.Render;
 
 // Client lookup cache for block opacity and per-face atlas slot indices
-public readonly record struct BlockVisualData(bool IsOpaque, int TexPosX, int TexNegX, int TexPosY, int TexNegY, int TexPosZ, int TexNegZ);
+public readonly record struct BlockVisualData(
+    bool IsOpaque,
+    RenderPassType RenderPass,
+    VoxelShape Shape,
+    byte LightOpacity,
+    byte LightEmission,
+    int TexPosX,
+    int TexNegX,
+    int TexPosY,
+    int TexNegY,
+    int TexPosZ,
+    int TexNegZ
+);
 
 public sealed class BlockVisualRegistry
 {
@@ -19,7 +31,19 @@ public sealed class BlockVisualRegistry
             uint id = blocks.GetRuntimeId(def.Id);
             if (id >= _byRuntimeId.Length) continue;
             int Slot(int idx) => def.TextureKeys != null && idx < def.TextureKeys.Length && textureKeyToSlot.TryGetValue(def.TextureKeys[idx], out var s) ? s : 3;
-            _byRuntimeId[id] = new BlockVisualData(def.IsOpaque, Slot(0), Slot(1), Slot(2), Slot(3), Slot(4), Slot(5));
+            _byRuntimeId[id] = new BlockVisualData(
+                def.IsOpaque,
+                def.RenderPass,
+                def.Shape,
+                def.LightOpacity,
+                def.LightEmission,
+                Slot(0),
+                Slot(1),
+                Slot(2),
+                Slot(3),
+                Slot(4),
+                Slot(5)
+            );
         }
     }
 

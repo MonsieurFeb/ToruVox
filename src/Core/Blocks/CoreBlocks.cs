@@ -12,7 +12,11 @@ namespace ToruVox.Core.Blocks
 
         public static void Register(Registry<BlockDefinition> blockRegistry)
         {
-            var airBlock = new BlockDefinition(AirId, false, false);
+            var airBlock = new BlockDefinition(AirId, false, false)
+            {
+                Shape = VoxelShape.Empty,
+                LightOpacity = 0
+            };
             uint runtimeId = blockRegistry.Register(AirId, airBlock);
             
             if (runtimeId != AirRuntimeId)

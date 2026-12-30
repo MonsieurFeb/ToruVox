@@ -7,18 +7,19 @@ using ToruVox.Core.Blocks;
 
 namespace ToruVox.Base.Generation
 {
-    // Noise-based terrain generator producing hills, caves, ores, and trees
+    // Noise-based terrain generator producing hills, caves, ores, lakes, and trees
     public sealed class BasicTerrainGenerator : IWorldGenerator
     {
         public string Id => "base:default";
+        private const int SeaLevel = 27;
 
         public static long CalcSurfaceHeight(long wx, long wz, int seed)
         {
             double ox = seed * 13.37, oz = seed * 29.71;
-            double val = 34.0
-                + Math.Sin((wx + ox) * 0.09) * 3.5
-                + Math.Cos((wz + oz) * 0.09) * 3.5
-                + Math.Sin((wx + wz + ox) * 0.045) * 3.0;
+            double val = 32.0
+                + Math.Sin((wx + ox) * 0.08) * 4.5
+                + Math.Cos((wz + oz) * 0.08) * 4.5
+                + Math.Sin((wx + wz + ox) * 0.04) * 3.5;
             return (long)Math.Floor(val);
         }
 
@@ -33,7 +34,7 @@ namespace ToruVox.Base.Generation
             double sandNoise = Math.Sin((wx + ox * 0.7) * 0.16)
                 + Math.Cos((wz + oz * 0.7) * 0.16)
                 + Math.Sin((wx - wz) * 0.11) * 0.45;
-            return (h <= 28 && sandNoise > 0.65) || sandNoise > 1.72;
+            return (h <= 29 && sandNoise > 0.65) || sandNoise > 1.72;
         }
 
         private static bool IsCaveAt(long wx, long y, long wz, double ox, double oz)
@@ -49,6 +50,9 @@ namespace ToruVox.Base.Generation
 
         private static bool CanPlaceTreeAt(long tx, long tz, long th, int seed, double ox, double oz)
         {
+            if (th <= SeaLevel)
+                return false;
+
             if (Hash3D(tx, 0, tz, seed) >= 0.024)
                 return false;
 
@@ -85,6 +89,8 @@ namespace ToruVox.Base.Generation
             uint diamondId = blocks.GetRuntimeId("base:diamond_ore");
             uint logId = blocks.GetRuntimeId("base:log");
             uint leavesId = blocks.GetRuntimeId("base:leaves");
+            uint waterSourceId = blocks.GetRuntimeId("base:water_source");
+            uint siltId = blocks.GetRuntimeId("base:silt");
 
             double ox = seed * 13.37, oz = seed * 29.71;
 
@@ -99,8 +105,22 @@ namespace ToruVox.Base.Generation
                     {
                         long wy = chunk.Coord.Cy * 16L + ly;
 
+                        // Заполнение воды в низинах (строго ДО отсечения воздуха wy > h)
+                        if (h < SeaLevel && wy > h && wy <= SeaLevel)
+                        {
+                            chunk.SetVoxel(lx, ly, lz, waterSourceId);
+                            continue;
+                        }
+
                         if (wy > h || (wy >= 0 && IsCaveAt(wx, wy, wz, ox, oz)))
                         {
+                            continue;
+                        }
+
+                        // Дно водоёма покрываем слоем ила (silt)
+                        if (h < SeaLevel && (wy == h || wy == h - 1))
+                        {
+                            chunk.SetVoxel(lx, ly, lz, siltId);
                             continue;
                         }
 
@@ -140,7 +160,7 @@ namespace ToruVox.Base.Generation
                 }
             }
 
-            // Генерация деревьев (только на нетронутой пещерами травяной поверхности)
+            // Генерация деревьев (только на нетронутой пещерами травяной поверхности выше уровня моря)
             for (int lx = 0; lx <= 15; lx++)
             {
                 for (int lz = 0; lz <= 15; lz++)

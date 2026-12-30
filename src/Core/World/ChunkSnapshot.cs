@@ -12,6 +12,7 @@ namespace ToruVox.Core.World
 
         public ChunkCoord3D Coord { get; }
         public uint[] PaddedBlocks { get; }
+        public byte[] PaddedLightMap { get; }
 
         private bool _disposed = false;
 
@@ -20,6 +21,8 @@ namespace ToruVox.Core.World
             Coord = coord;
             PaddedBlocks = ArrayPool<uint>.Shared.Rent(PaddedVolume);
             Array.Clear(PaddedBlocks, 0, PaddedVolume);
+            PaddedLightMap = ArrayPool<byte>.Shared.Rent(PaddedVolume);
+            Array.Clear(PaddedLightMap, 0, PaddedVolume);
         }
 
         public uint GetVoxel(int px, int py, int pz)
@@ -36,6 +39,34 @@ namespace ToruVox.Core.World
             PaddedBlocks[index] = voxel;
         }
 
+        public byte GetRawLight(int px, int py, int pz)
+        {
+            // Координаты 0..17
+            int index = (py * PaddedSize * PaddedSize) + (pz * PaddedSize) + px;
+            return PaddedLightMap[index];
+        }
+
+        public void SetRawLight(int px, int py, int pz, byte rawLight)
+        {
+            // Координаты 0..17
+            int index = (py * PaddedSize * PaddedSize) + (pz * PaddedSize) + px;
+            PaddedLightMap[index] = rawLight;
+        }
+
+        public byte GetSkyLight(int px, int py, int pz)
+        {
+            // Координаты 0..17
+            int index = (py * PaddedSize * PaddedSize) + (pz * PaddedSize) + px;
+            return (byte)((PaddedLightMap[index] >> 4) & 0x0F);
+        }
+
+        public byte GetBlockLight(int px, int py, int pz)
+        {
+            // Координаты 0..17
+            int index = (py * PaddedSize * PaddedSize) + (pz * PaddedSize) + px;
+            return (byte)(PaddedLightMap[index] & 0x0F);
+        }
+
         public void Dispose()
         {
             Dispose(true);
@@ -49,8 +80,12 @@ namespace ToruVox.Core.World
                 if (PaddedBlocks != null)
                 {
                     ArrayPool<uint>.Shared.Return(PaddedBlocks);
-                    _disposed = true;
                 }
+                if (PaddedLightMap != null)
+                {
+                    ArrayPool<byte>.Shared.Return(PaddedLightMap);
+                }
+                _disposed = true;
             }
         }
     }

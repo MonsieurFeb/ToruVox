@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using ToruVox.Client.Player;
@@ -28,8 +27,9 @@ public partial class Main : Node3D
     private ClientWorldCache _worldCache = null!;
     private ClientPlayerController _player = null!;
     private DebugHud _hud = null!;
+    private SkyAndDayNightController? _skyController;
 
-    private readonly ConcurrentQueue<(ChunkCoord3D Coord, ChunkMeshBuffers Buffers)> _readyMeshes = new();
+    private readonly ConcurrentQueue<(ChunkCoord3D Coord, ChunkMeshBuffers Buffers, ChunkMeshBuffers? NonFullBuffers, ChunkMeshBuffers? WaterBuffers)> _readyMeshes = new();
     private readonly HashSet<ChunkCoord3D> _meshingInFlight = new();
 
     public override void _Ready()
@@ -84,6 +84,12 @@ public partial class Main : Node3D
 
         var generator = (IWorldGenerator)generators[0];
         _session = new LocalGameSession(1337, blockRegistry, generator);
+
+        // Привязываем делегат и подписываемся на события ПОСЛЕ создания _session
+        contentContext.ScheduleBlockTick = _session.ScheduleBlockTick;
+        _session.OnBlockChanged += contentContext.NotifyBlockChanged;
+        _session.OnScheduledBlockTick += contentContext.NotifyScheduledTick;
+
         _session.Start();
 
         var atlas = TextureAtlasGenerator.Generate(blockRegistry);
@@ -91,6 +97,20 @@ public partial class Main : Node3D
         _cameraRoot = new CameraRelativeRoot();
         _renderPool = new ChunkRenderPool(GetWorld3D().Scenario, atlas.AtlasTexture);
         _worldCache = new ClientWorldCache();
+
+        _skyController = new SkyAndDayNightController();
+        AddChild(_skyController);
+
+        DirectionalLight3D? sunLight = GetNodeOrNull<DirectionalLight3D>("DirectionalLight3D");
+        WorldEnvironment? worldEnv = GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
+
+        if (sunLight == null || worldEnv == null)
+        {
+            sunLight ??= FindChild("*", true, false) as DirectionalLight3D;
+            worldEnv ??= FindChild("*", true, false) as WorldEnvironment;
+        }
+
+        _skyController.Initialize(sunLight, worldEnv, _renderPool);
 
         _player = new ClientPlayerController();
         AddChild(_player);
@@ -111,6 +131,14 @@ public partial class Main : Node3D
                 _worldCache.RemoveChunk(unloaded.Coord);
                 _renderPool.ReleaseChunk(unloaded.Coord);
             }
+            else if (ev is WorldTimeEvent timeEv)
+            {
+                _skyController?.ApplyWorldTime(timeEv.SunIntensity, (int)timeEv.TimeOfDay);
+            }
+            else if (ev is PlayerCorrectionEvent correction)
+            {
+                _player.ApplyServerCorrection(correction);
+            }
         }
 
         int snapCount = 0;
@@ -123,8 +151,10 @@ public partial class Main : Node3D
                 {
                     try
                     {
-                        var buffers = GreedyMesher3D.BuildOpaqueMesh(snapshot, _visualRegistry);
-                        _readyMeshes.Enqueue((snapshot.Coord, buffers));
+                        var opaqueBuffers = GreedyMesher3D.BuildOpaqueMesh(snapshot, _visualRegistry);
+                        var nonFullBuffers = NonFullBlockMesherPass.BuildNonFullMesh(snapshot, _visualRegistry);
+                        var waterBuffers = WaterMesherPass.BuildWaterMesh(snapshot, _visualRegistry);
+                        _readyMeshes.Enqueue((snapshot.Coord, opaqueBuffers, nonFullBuffers, waterBuffers));
                     }
                     finally
                     {
@@ -145,7 +175,12 @@ public partial class Main : Node3D
         while (meshCount++ < 4 && _readyMeshes.TryDequeue(out var ready))
         {
             _meshingInFlight.Remove(ready.Coord);
-            _renderPool.ApplyChunkMesh(ready.Coord, ready.Buffers, _cameraRoot);
+            _renderPool.ApplyChunkMesh(ready.Coord, ready.Buffers, ready.NonFullBuffers, ready.WaterBuffers, _cameraRoot);
+        }
+
+        if (Input.IsKeyPressed(Key.T))
+        {
+            _session.AdvanceTime(100);
         }
 
         _hud.UpdateTelemetry(_player.WorldPosition, (int)Engine.GetFramesPerSecond(), _player.IsFlying);

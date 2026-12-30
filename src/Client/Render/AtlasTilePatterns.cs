@@ -17,7 +17,12 @@ public static class AtlasTilePatterns
         ["coalOre"]      = [new("#0f172a"), new("#334155"), new("#64748b")],
         ["ironOre"]      = [new("#5c3317"), new("#8c522b"), new("#b87646")],
         ["goldOre"]      = [new("#92400e"), new("#facc15"), new("#fef9c3")],
-        ["diamondOre"]   = [new("#0e7490"), new("#22d3ee"), new("#cffafe")]
+        ["diamondOre"]   = [new("#0e7490"), new("#22d3ee"), new("#cffafe")],
+        ["torch"]        = [new("#8b4513"), new("#a0522d"), new("#cd853f"), new("#d2691e"), new("#daa520")],
+        ["sapling"]      = [new("#8b4513"), new("#a0522d"), new("#cd853f"), new("#654321"), new("#228b22")],
+        ["gravel"]       = [new("#708090"), new("#696969"), new("#808080"), new("#a9a9a9"), new("#c0c0c0")],
+        ["silt"]         = [new("#5c4033"), new("#654321"), new("#8b4513"), new("#a0522d"), new("#cd853f")],
+        ["water"]        = [new("#1e90ff"), new("#4169e1"), new("#0000ff"), new("#00008b"), new("#00bfff")]
     };
 
     public static void DrawOverlay(Image img, int ox, int oy, string mode)
@@ -76,6 +81,26 @@ public static class AtlasTilePatterns
             case "sand":
                 PaintNoise(img, ox, oy, 173, new("#e6cf8b"), new("#d4ba70"), new("#f2dfa4"), new("#fbf0c7"), 0.24f, 0.48f, 0.90f);
                 BlitRle(img, ox, oy, [new("#c9ad63")], "02421082210d62104a210ac21");
+                break;
+
+            case "torch":
+                DrawTorch(img, ox, oy);
+                break;
+
+            case "sapling":
+                DrawSapling(img, ox, oy);
+                break;
+
+            case "gravel":
+                DrawGravel(img, ox, oy);
+                break;
+
+            case "silt":
+                DrawSilt(img, ox, oy);
+                break;
+
+            case "water":
+                DrawWater(img, ox, oy);
                 break;
 
             default:
@@ -205,4 +230,78 @@ public static class AtlasTilePatterns
         >= 'A' and <= 'Z' => c - 'A' + 10,
         _ => 0
     };
+
+    public static void DrawTorch(Image img, int ox, int oy)
+    {
+        for (int y = 0; y < TileSize; y++)
+            for (int x = 0; x < TileSize; x++)
+                img.SetPixel(ox + x, oy + y, new Color(0, 0, 0, 0));
+
+        // Деревянная ножка факела (x = 7..8, y = 6..15)
+        for (int y = 6; y < 16; y++)
+        {
+            img.SetPixel(ox + 7, oy + y, new("#784421"));
+            img.SetPixel(ox + 8, oy + y, new("#9c5a2b"));
+        }
+
+        // Жёлто-оранжевое пламя (x = 6..9, y = 2..5)
+        for (int y = 2; y < 6; y++)
+            for (int x = 6; x < 10; x++)
+            {
+                bool isCenter = (x is 7 or 8) && (y is 3 or 4);
+                img.SetPixel(ox + x, oy + y, isCenter ? new("#fff3a1") : new("#ff8c00"));
+            }
+    }
+
+    public static void DrawSapling(Image img, int ox, int oy)
+    {
+        for (int y = 0; y < TileSize; y++)
+            for (int x = 0; x < TileSize; x++)
+                img.SetPixel(ox + x, oy + y, new Color(0, 0, 0, 0));
+
+        // Стебель
+        for (int y = 10; y < 16; y++)
+        {
+            img.SetPixel(ox + 7, oy + y, new("#784421"));
+            img.SetPixel(ox + 8, oy + y, new("#9c5a2b"));
+        }
+
+        // Крона саженца
+        for (int y = 2; y < 11; y++)
+            for (int x = 3; x < 13; x++)
+            {
+                float dx = x - 7.5f;
+                float dy = y - 6.5f;
+                if (dx * dx + dy * dy <= 20f && Hash2D(x, y, 199) > 0.22f)
+                {
+                    Color c = Hash2D(x, y, 211) < 0.4f ? new("#2d6a27") : new("#4da843");
+                    img.SetPixel(ox + x, oy + y, c);
+                }
+            }
+    }
+
+    public static void DrawGravel(Image img, int ox, int oy)
+    {
+        // Сплошной непрозрачный фон, чтобы сквозь гравий не было дыр в мире
+        PaintNoise(img, ox, oy, 199, new("#82878f"), new("#636870"), new("#9ca1a8"), new("#b4b9c2"), 0.28f, 0.56f, 0.85f);
+    }
+
+    public static void DrawSilt(Image img, int ox, int oy)
+    {
+        // Сплошной тёмный мелкозернистый ил
+        PaintNoise(img, ox, oy, 200, new("#473d38"), new("#362e2a"), new("#594d47"), new("#6b5d56"), 0.30f, 0.58f, 0.86f);
+    }
+
+    public static void DrawWater(Image img, int ox, int oy)
+    {
+        for (int y = 0; y < TileSize; y++)
+            for (int x = 0; x < TileSize; x++)
+            {
+                float r = Hash2D(x, y, 201);
+                Color c = r < 0.14f
+                    ? new Color(0.32f, 0.72f, 1.0f, 0.78f)
+                    : new Color(0.12f, 0.52f, 0.96f, 0.75f);
+                img.SetPixel(ox + x, oy + y, c);
+            }
+    }
 }

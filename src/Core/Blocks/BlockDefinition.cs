@@ -10,6 +10,13 @@ namespace ToruVox.Core.Blocks
         public bool IsSolid { get; init; } = true;
         public bool IsOpaque { get; init; } = true;
         public string[] TextureKeys { get; init; } = Array.Empty<string>();
+        public VoxelShape Shape { get; init; } = VoxelShape.FullCube;
+        public RenderPassType RenderPass { get; init; } = RenderPassType.Opaque;
+        public byte LightEmission { get; init; } = 0;
+        public byte LightOpacity { get; init; } = 15;
+        public CollapseProperties? Collapse { get; init; } = null;
+        public DecayProperties? Decay { get; init; } = null;
+        public MediumPhysics Medium { get; init; } = MediumPhysics.Air;
 
         public BlockDefinition()
         {
@@ -21,6 +28,20 @@ namespace ToruVox.Core.Blocks
             IsSolid = isSolid;
             IsOpaque = isOpaque;
             TextureKeys = textureKeys;
+            // Если блок не твёрдый, но форма не задана явно - используем пустую форму
+            if (!isSolid && Shape == VoxelShape.FullCube)
+            {
+                Shape = VoxelShape.Empty;
+            }
+            // Установка LightOpacity по умолчанию
+            if (IsOpaque)
+            {
+                LightOpacity = 15;
+            }
+            else
+            {
+                LightOpacity = 1; // или 0, если нужен полный прозрачный светопропуск
+            }
         }
     }
 }

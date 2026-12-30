@@ -12,6 +12,7 @@ namespace ToruVox.Core.World
     {
         public int Seed { get; }
         public Registry<BlockDefinition> BlockRegistry { get; }
+        public WorldTime Time { get; } = new WorldTime();
 
         private readonly Dictionary<ChunkCoord3D, Chunk3D> _chunks;
         private readonly Dictionary<(int Cx, int Cz), ChunkColumn> _columns;
@@ -75,6 +76,51 @@ namespace ToruVox.Core.World
             return true;
         }
 
+        public byte GetRawLight(WorldBlockPos pos)
+        {
+            var chunkCoord = pos.ChunkCoord;
+            if (!_chunks.TryGetValue(chunkCoord, out var chunk))
+            {
+                return 0; // Пустой чанк
+            }
+
+            return chunk.GetRawLight(pos.LocalX, pos.LocalY, pos.LocalZ);
+        }
+
+        public byte GetSkyLight(WorldBlockPos pos)
+        {
+            var chunkCoord = pos.ChunkCoord;
+            if (!_chunks.TryGetValue(chunkCoord, out var chunk))
+            {
+                return 15; // Максимальный уровень небесного света
+            }
+
+            return chunk.GetSkyLight(pos.LocalX, pos.LocalY, pos.LocalZ);
+        }
+
+        public byte GetBlockLight(WorldBlockPos pos)
+        {
+            var chunkCoord = pos.ChunkCoord;
+            if (!_chunks.TryGetValue(chunkCoord, out var chunk))
+            {
+                return 0; // Пустой чанк
+            }
+
+            return chunk.GetBlockLight(pos.LocalX, pos.LocalY, pos.LocalZ);
+        }
+
+        public void SetRawLight(WorldBlockPos pos, byte rawLight)
+        {
+            var chunkCoord = pos.ChunkCoord;
+            if (!_chunks.TryGetValue(chunkCoord, out var chunk))
+            {
+                return;
+            }
+
+            chunk.SetRawLight(pos.LocalX, pos.LocalY, pos.LocalZ, rawLight);
+            chunk.IsDirty = true;
+        }
+
         public bool AreAllNeighborsLoaded(ChunkCoord3D coord)
         {
             if (!_chunks.ContainsKey(coord))
@@ -117,17 +163,38 @@ namespace ToruVox.Core.World
 
                         var targetCoord = new ChunkCoord3D(coord.Cx + dx, coord.Cy + dy, coord.Cz + dz);
                         if (!_chunks.TryGetValue(targetCoord, out var targetChunk))
-                            continue;
-
-                        for (int px = pxStart; px <= pxEnd; px++)
                         {
-                            int lx = px + lxOffset;
-                            for (int py = pyStart; py <= pyEnd; py++)
+                            // Если соседний чанк не загружен, заполняем граничные воксели значениями по умолчанию
+                            // SkyLight = 15, BlockLight = 0 (rawLight = 0xF0)
+                            byte defaultRawLight = 0xF0;
+                            
+                            for (int px = pxStart; px <= pxEnd; px++)
                             {
-                                int ly = py + lyOffset;
-                                for (int pz = pzStart; pz <= pzEnd; pz++)
+                                int lx = px + lxOffset;
+                                for (int py = pyStart; py <= pyEnd; py++)
                                 {
-                                    snapshot.SetVoxel(px, py, pz, targetChunk.GetVoxel(lx, ly, pz + lzOffset));
+                                    int ly = py + lyOffset;
+                                    for (int pz = pzStart; pz <= pzEnd; pz++)
+                                    {
+                                        snapshot.SetVoxel(px, py, pz, targetChunk?.GetVoxel(lx, ly, pz + lzOffset) ?? 0);
+                                        snapshot.SetRawLight(px, py, pz, defaultRawLight);
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            for (int px = pxStart; px <= pxEnd; px++)
+                            {
+                                int lx = px + lxOffset;
+                                for (int py = pyStart; py <= pyEnd; py++)
+                                {
+                                    int ly = py + lyOffset;
+                                    for (int pz = pzStart; pz <= pzEnd; pz++)
+                                    {
+                                        snapshot.SetVoxel(px, py, pz, targetChunk.GetVoxel(lx, ly, pz + lzOffset));
+                                        snapshot.SetRawLight(px, py, pz, targetChunk.GetRawLight(lx, ly, pz + lzOffset));
+                                    }
                                 }
                             }
                         }

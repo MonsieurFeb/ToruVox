@@ -11,5 +11,12 @@ namespace ToruVox.Core.Entities
         public float Pitch { get; set; }
         public bool IsFlying { get; set; }
         public uint SelectedBlockRuntimeId { get; set; }
+        public double VelX { get; set; }
+        public double VelY { get; set; }
+        public double VelZ { get; set; }
+        public bool IsGrounded { get; set; }
+        public bool IsSneaking { get; set; }
+        public bool IsInWater { get; set; }
+        public int LastAckedSequence { get; set; }
     }
 }

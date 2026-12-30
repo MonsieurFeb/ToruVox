@@ -10,7 +10,7 @@ public static class TextureAtlasGenerator
 {
     public const int TileSize = 16;
     public const int Columns = 7;
-    public const int Rows = 6;
+    public const int Rows = 8;
 
     public sealed record AtlasBuildResult(ImageTexture AtlasTexture, Dictionary<string, int> TextureKeyToSlot);
 
@@ -37,7 +37,12 @@ public static class TextureAtlasGenerator
             ["base:coal_ore"]       = ("coalOre", 1),
             ["base:iron_ore"]       = ("ironOre", 1),
             ["base:gold_ore"]       = ("goldOre", 1),
-            ["base:diamond_ore"]    = ("diamondOre", 1)
+            ["base:diamond_ore"]    = ("diamondOre", 1),
+            ["base:torch"]          = ("torch", 0),
+            ["base:gravel"]         = ("gravel", 0),
+            ["base:silt"]           = ("silt", 0),
+            ["base:sapling"]        = ("sapling", 0),
+            ["base:water"]          = ("water", 0)
         };
 
         var allKeys = new HashSet<string>();

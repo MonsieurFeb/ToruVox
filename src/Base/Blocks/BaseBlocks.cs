@@ -20,6 +20,15 @@ public static class BaseBlocks
     public const string GoldOre = "base:gold_ore";
     public const string DiamondOre = "base:diamond_ore";
     public const string Sand = "base:sand";
+    public const string Gravel = "base:gravel";
+    public const string Silt = "base:silt";
+    public const string Torch = "base:torch";
+    public const string SlabH = "base:slab_h";
+    public const string SlabV = "base:slab_v";
+    public const string Stairs = "base:stairs";
+    public const string Sapling = "base:sapling";
+    public const string WaterSource = "base:water_source";
+    public const string WaterFlowing = "base:water_flowing";
 
     public static void Register(Registry<BlockDefinition> blocks, TagRegistry tags)
     {
@@ -98,7 +107,10 @@ public static class BaseBlocks
                 "base:leaves", // +Z
                 "base:leaves"  // -Z
             }
-        ));
+        )
+        {
+            Decay = new DecayProperties("core:logs", 4, 20)
+        });
 
         blocks.Register(Planks, new BlockDefinition(
             Planks,
@@ -203,7 +215,189 @@ public static class BaseBlocks
                 "base:sand", // +Z
                 "base:sand"  // -Z
             }
-        ));
+        )
+        {
+            Collapse = new CollapseProperties(true, 1)
+        });
+        
+        blocks.Register(Gravel, new BlockDefinition(
+            Gravel,
+            true,
+            true,
+            new[]
+            {
+                "base:gravel", // +X
+                "base:gravel", // -X
+                "base:gravel", // +Y (top)
+                "base:gravel", // -Y (bottom)
+                "base:gravel", // +Z
+                "base:gravel"  // -Z
+            }
+        )
+        {
+            Collapse = new CollapseProperties(true, 0)
+        });
+        
+        blocks.Register(Silt, new BlockDefinition(
+            Silt,
+            true,
+            true,
+            new[]
+            {
+                "base:silt", // +X
+                "base:silt", // -X
+                "base:silt", // +Y (top)
+                "base:silt", // -Y (bottom)
+                "base:silt", // +Z
+                "base:silt"  // -Z
+            }
+        )
+        {
+            Collapse = new CollapseProperties(true, 1)
+        });
+        
+        blocks.Register(Torch, new BlockDefinition(
+            Torch,
+            false,
+            false,
+            new[]
+            {
+                "base:torch", // +X
+                "base:torch", // -X
+                "base:torch", // +Y (top)
+                "base:torch", // -Y (bottom)
+                "base:torch", // +Z
+                "base:torch"  // -Z
+            }
+        )
+        {
+            Shape = VoxelShape.TorchFloor,
+            RenderPass = RenderPassType.Cutout,
+            LightEmission = 14,
+            LightOpacity = 0
+        });
+        
+        blocks.Register(SlabH, new BlockDefinition(
+            SlabH,
+            true,
+            false,
+            new[]
+            {
+                "base:planks", // +X
+                "base:planks", // -X
+                "base:planks", // +Y (top)
+                "base:planks", // -Y (bottom)
+                "base:planks", // +Z
+                "base:planks"  // -Z
+            }
+        )
+        {
+            Shape = VoxelShape.SlabBottom,
+            RenderPass = RenderPassType.NonFull,
+            LightOpacity = 1
+        });
+        
+        blocks.Register(SlabV, new BlockDefinition(
+            SlabV,
+            true,
+            false,
+            new[]
+            {
+                "base:stone", // +X
+                "base:stone", // -X
+                "base:stone", // +Y (top)
+                "base:stone", // -Y (bottom)
+                "base:stone", // +Z
+                "base:stone"  // -Z
+            }
+        )
+        {
+            Shape = VoxelShape.GetVerticalSlabShape(0),
+            RenderPass = RenderPassType.NonFull,
+            LightOpacity = 1
+        });
+        
+        blocks.Register(Stairs, new BlockDefinition(
+            Stairs,
+            true,
+            false,
+            new[]
+            {
+                "base:planks", // +X
+                "base:planks", // -X
+                "base:planks", // +Y (top)
+                "base:planks", // -Y (bottom)
+                "base:planks", // +Z
+                "base:planks"  // -Z
+            }
+        )
+        {
+            Shape = VoxelShape.GetStairsShape(0, false),
+            RenderPass = RenderPassType.NonFull,
+            LightOpacity = 1
+        });
+        
+        blocks.Register(Sapling, new BlockDefinition(
+            Sapling,
+            false,
+            false,
+            new[]
+            {
+                "base:sapling", // +X
+                "base:sapling", // -X
+                "base:sapling", // +Y (top)
+                "base:sapling", // -Y (bottom)
+                "base:sapling", // +Z
+                "base:sapling"  // -Z
+            }
+        )
+        {
+            Shape = VoxelShape.Empty,
+            RenderPass = RenderPassType.Cutout,
+            LightOpacity = 0
+        });
+        
+        blocks.Register(WaterSource, new BlockDefinition(
+            WaterSource,
+            false,
+            false,
+            new[]
+            {
+                "base:water", // +X
+                "base:water", // -X
+                "base:water", // +Y (top)
+                "base:water", // -Y (bottom)
+                "base:water", // +Z
+                "base:water"  // -Z
+            }
+        )
+        {
+            Shape = VoxelShape.Empty,
+            RenderPass = RenderPassType.Water,
+            LightOpacity = 2,
+            Medium = MediumPhysics.Water
+        });
+        
+        blocks.Register(WaterFlowing, new BlockDefinition(
+            WaterFlowing,
+            false,
+            false,
+            new[]
+            {
+                "base:water", // +X
+                "base:water", // -X
+                "base:water", // +Y (top)
+                "base:water", // -Y (bottom)
+                "base:water", // +Z
+                "base:water"  // -Z
+            }
+        )
+        {
+            Shape = VoxelShape.Empty,
+            RenderPass = RenderPassType.Water,
+            LightOpacity = 2,
+            Medium = MediumPhysics.Water
+        });
 
         // Register tags
         tags.Add("core:logs", Log);

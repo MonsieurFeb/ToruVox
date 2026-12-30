@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using ToruVox.Core.API;
 using ToruVox.Core.Blocks;
@@ -29,7 +30,18 @@ public partial class ClientPlayerController : Node3D
     private Registry<BlockDefinition> _blocks = null!;
     private readonly List<string> _placeableBlockIds = new();
     private Camera3D _camera = null!;
-    private double _velocityY;
+
+    // Локальное состояние игрока для синхронизации
+    private double _velX;
+    private double _velY;
+    private double _velZ;
+    private bool _isGrounded;
+    private bool _isInWater;
+    private int _sequenceId;
+
+    // Буфер истории последних кадров для reconciliation
+    private readonly record struct InputHistoryEntry(WorldEntityPos Position, PhysicsStepInput Input);
+    private readonly Dictionary<int, InputHistoryEntry> _history = new();
 
     public void Initialize(IGameSession session, ClientWorldCache worldCache, Registry<BlockDefinition> blocks, WorldEntityPos spawnPos)
     {
@@ -38,12 +50,21 @@ public partial class ClientPlayerController : Node3D
         _blocks = blocks;
         WorldPosition = spawnPos;
 
-        _camera = new Camera3D { Fov = 75f, Near = 0.1f, Far = 200f, Current = true };
+        _camera = new Camera3D { Fov = 75f, Near = 0.05f, Far = 200f, Current = true };
         AddChild(_camera);
 
+        // Приоритетные блоки для тестирования на 1-м и 2-м слотах
+        string[] testBlocks = ["base:torch", "base:water_source"];
+        foreach (string testId in testBlocks)
+        {
+            if (blocks.Contains(testId) && _placeableBlockIds.Count < 9)
+                _placeableBlockIds.Add(testId);
+        }
+
+        // Заполняем оставшиеся слоты инвентаря остальными зарегистрированными блоками
         foreach (var def in blocks.AllByRuntimeId)
         {
-            if (def.Id != "core:air" && _placeableBlockIds.Count < 9)
+            if (def.Id != "core:air" && !_placeableBlockIds.Contains(def.Id) && _placeableBlockIds.Count < 9)
                 _placeableBlockIds.Add(def.Id);
         }
 
@@ -65,7 +86,7 @@ public partial class ClientPlayerController : Node3D
             else if (key.Keycode == Key.F)
             {
                 IsFlying = !IsFlying;
-                _velocityY = 0;
+                _velY = 0;
                 _session.SendCommand(new ToggleFlyCommand());
             }
             else if (key.Keycode >= Key.Key1 && key.Keycode <= Key.Key9)
@@ -89,7 +110,7 @@ public partial class ClientPlayerController : Node3D
             else if (mb.ButtonIndex == MouseButton.Left)
             {
                 if (Input.MouseMode != Input.MouseModeEnum.Captured) { Input.MouseMode = Input.MouseModeEnum.Captured; return; }
-                var hit = VoxelPhysicsEngine.Raycast(_worldCache.GetVoxel, EyePosition, LookDir, 6.5);
+                var hit = VoxelPhysicsEngine.Raycast(_worldCache.GetVoxel, _blocks, EyePosition, LookDir, 6.5, hitLiquids: false);
                 if (hit.Hit)
                 {
                     _worldCache.SetBlockLocal(hit.BlockPos, 0);
@@ -98,14 +119,21 @@ public partial class ClientPlayerController : Node3D
             }
             else if (mb.ButtonIndex == MouseButton.Right && SelectedBlockRuntimeId != 0)
             {
-                var hit = VoxelPhysicsEngine.Raycast(_worldCache.GetVoxel, EyePosition, LookDir, 6.5);
+                var hit = VoxelPhysicsEngine.Raycast(_worldCache.GetVoxel, _blocks, EyePosition, LookDir, 6.5, hitLiquids: false);
                 if (hit.Hit)
                 {
                     var placePos = hit.BlockPos.Offset((int)hit.Normal.X, (int)hit.Normal.Y, (int)hit.Normal.Z);
-                    if (!VoxelPhysicsEngine.IntersectsBlock(WorldPosition, placePos))
+                    uint existingId = Chunk3D.ExtractRuntimeId(_worldCache.GetVoxel(placePos));
+                    bool canReplace = existingId == CoreBlocks.AirRuntimeId || _blocks.Get(existingId).RenderPass == RenderPassType.Water;
+
+                    if (canReplace)
                     {
-                        _worldCache.SetBlockLocal(placePos, SelectedBlockRuntimeId);
-                        _session.SendCommand(new PlaceBlockCommand(placePos, SelectedBlockRuntimeId));
+                        var blockDef = _blocks.Get(SelectedBlockRuntimeId);
+                        if (VoxelPhysicsEngine.CanPlaceBlock(WorldPosition, placePos, blockDef, SelectedBlockRuntimeId))
+                        {
+                            _worldCache.SetBlockLocal(placePos, SelectedBlockRuntimeId);
+                            _session.SendCommand(new PlaceBlockCommand(placePos, SelectedBlockRuntimeId));
+                        }
                     }
                 }
             }
@@ -115,63 +143,55 @@ public partial class ClientPlayerController : Node3D
     public override void _Process(double delta)
     {
         double dt = System.Math.Min(delta, 0.1);
-        double forward = (Input.IsKeyPressed(Key.W) ? 1 : 0) - (Input.IsKeyPressed(Key.S) ? 1 : 0);
-        double strafe = (Input.IsKeyPressed(Key.D) ? 1 : 0) - (Input.IsKeyPressed(Key.A) ? 1 : 0);
 
-        double sin = System.Math.Sin(Yaw), cos = System.Math.Cos(Yaw);
-        double dirX = -sin * forward + cos * strafe;
-        double dirZ = -cos * forward - sin * strafe;
-        double len = System.Math.Sqrt(dirX * dirX + dirZ * dirZ);
-        if (len > 1e-6) { dirX /= len; dirZ /= len; }
+        // Собираем ввод
+        float forward = (Input.IsKeyPressed(Key.W) ? 1 : 0) - (Input.IsKeyPressed(Key.S) ? 1 : 0);
+        float strafe = (Input.IsKeyPressed(Key.D) ? 1 : 0) - (Input.IsKeyPressed(Key.A) ? 1 : 0);
+        bool jump = Input.IsKeyPressed(Key.Space);
+        bool sneak = Input.IsKeyPressed(Key.Shift);
 
-        double speed = IsFlying ? 14.0 : 5.2;
-        double dx = dirX * speed * dt;
-        double dz = dirZ * speed * dt;
+        // Вызываем VoxelPhysicsEngine.StepPlayer
+        var input = new PhysicsStepInput(forward, strafe, Yaw, jump, sneak, IsFlying, (float)dt);
+        var result = VoxelPhysicsEngine.StepPlayer(
+            _worldCache.GetVoxel,
+            _blocks,
+            WorldPosition,
+            _velX,
+            _velY,
+            _velZ,
+            _isGrounded,
+            input
+        );
 
-        if (IsFlying)
+        // Обновляем состояние игрока
+        WorldPosition = result.Position;
+        _velX = result.VelX;
+        _velY = result.VelY;
+        _velZ = result.VelZ;
+        _isGrounded = result.IsGrounded;
+        _isInWater = result.IsInWater;
+
+        // Обновляем буфер истории
+        _history[_sequenceId] = new InputHistoryEntry(WorldPosition, input);
+        if (_history.Count > 128)
         {
-            double up = (Input.IsKeyPressed(Key.Space) ? 1 : 0) - (Input.IsKeyPressed(Key.Shift) ? 1 : 0);
-            double dy = up * speed * dt;
-            WorldPosition = new WorldEntityPos(WorldPosition.X + dx, WorldPosition.Y + dy, WorldPosition.Z + dz);
-        }
-        else
-        {
-            // Если игрок оказался зажатым в блоке при старте, мягко поднимаем его на поверхность
-            int safety = 0;
-            while (CheckCollides(WorldPosition) && safety++ < 16)
-                WorldPosition = new WorldEntityPos(WorldPosition.X, WorldPosition.Y + 1.0, WorldPosition.Z);
-
-            var feetBlock = WorldPosition.ToBlockPos();
-            bool groundChunkReady = _worldCache.IsChunkLoaded(feetBlock.ChunkCoord) &&
-                                    _worldCache.IsChunkLoaded(feetBlock.Offset(0, -1, 0).ChunkCoord);
-
-            bool grounded = groundChunkReady && CheckCollides(new WorldEntityPos(WorldPosition.X, WorldPosition.Y - 0.05, WorldPosition.Z));
-            if (grounded && _velocityY < 0) _velocityY = 0;
-            if (grounded && Input.IsKeyPressed(Key.Space)) _velocityY = 8.2;
-
-            if (groundChunkReady)
-                _velocityY -= 24.0 * dt;
-            else
-                _velocityY = 0;
-
-            double dy = _velocityY * dt;
-
-            double nx = WorldPosition.X + dx;
-            if (!CheckCollides(new WorldEntityPos(nx, WorldPosition.Y, WorldPosition.Z)))
-                WorldPosition = new WorldEntityPos(nx, WorldPosition.Y, WorldPosition.Z);
-
-            double nz = WorldPosition.Z + dz;
-            if (!CheckCollides(new WorldEntityPos(WorldPosition.X, WorldPosition.Y, nz)))
-                WorldPosition = new WorldEntityPos(WorldPosition.X, WorldPosition.Y, nz);
-
-            double ny = WorldPosition.Y + dy;
-            if (!CheckCollides(new WorldEntityPos(WorldPosition.X, ny, WorldPosition.Z)))
-                WorldPosition = new WorldEntityPos(WorldPosition.X, ny, WorldPosition.Z);
-            else
-                _velocityY = 0;
+            int oldest = _history.Keys.Min();
+            _history.Remove(oldest);
         }
 
-        _session.SendCommand(new MovePlayerCommand(WorldPosition, Yaw, Pitch));
+        // Отправляем InputStateCommand на сервер
+        _session.SendCommand(new InputStateCommand(
+            _sequenceId,
+            forward,
+            strafe,
+            Yaw,
+            Pitch,
+            jump,
+            sneak,
+            (float)dt
+        ));
+
+        _sequenceId++;
     }
 
     private System.Numerics.Vector3 LookDir => new(
@@ -180,18 +200,69 @@ public partial class ClientPlayerController : Node3D
         (float)(-System.Math.Cos(Yaw) * System.Math.Cos(Pitch))
     );
 
-    private bool CheckCollides(WorldEntityPos feetPos)
+    public void ApplyServerCorrection(PlayerCorrectionEvent correction)
     {
-        long minX = (long)System.Math.Floor(feetPos.X - 0.299), maxX = (long)System.Math.Floor(feetPos.X + 0.299);
-        long minY = (long)System.Math.Floor(feetPos.Y + 0.001), maxY = (long)System.Math.Floor(feetPos.Y + 1.799);
-        long minZ = (long)System.Math.Floor(feetPos.Z - 0.299), maxZ = (long)System.Math.Floor(feetPos.Z + 0.299);
-        for (long x = minX; x <= maxX; x++)
-            for (long y = minY; y <= maxY; y++)
-                for (long z = minZ; z <= maxZ; z++)
-                {
-                    uint id = Chunk3D.ExtractRuntimeId(_worldCache.GetVoxel(new WorldBlockPos(x, y, z)));
-                    if (id != 0 && _blocks.Get(id).IsSolid) return true;
-                }
-        return false;
+        if (!_history.TryGetValue(correction.SequenceId, out var entry))
+            return;
+
+        // Сравниваем серверную позицию с позицией клиента В ТОТ ЖЕ МОМЕНТ ВРЕМЕНИ (historyPos)
+        double dx = entry.Position.X - correction.AuthoritativePos.X;
+        double dy = entry.Position.Y - correction.AuthoritativePos.Y;
+        double dz = entry.Position.Z - correction.AuthoritativePos.Z;
+        double distSq = dx * dx + dy * dy + dz * dz;
+
+        // Очищаем устаревшую историю до подтвержденного тика
+        foreach (var key in _history.Keys.Where(k => k < correction.SequenceId).ToList())
+            _history.Remove(key);
+
+        // Если расхождение ничтожно (погрешность float/double), просто обновляем запись и не дергаем игрока
+        if (distSq < 0.0001)
+        {
+            _history[correction.SequenceId] = entry with { Position = correction.AuthoritativePos };
+            return;
+        }
+
+        // При реальном расхождении откатываемся к серверному состоянию и пересимулируем инпуты
+        WorldEntityPos simPos = correction.AuthoritativePos;
+        double simVelX = correction.VelX;
+        double simVelY = correction.VelY;
+        double simVelZ = correction.VelZ;
+        bool simGrounded = correction.IsGrounded;
+        bool simInWater = correction.IsInWater;
+
+        _history[correction.SequenceId] = entry with { Position = simPos };
+
+        for (int seq = correction.SequenceId + 1; seq < _sequenceId; seq++)
+        {
+            if (_history.TryGetValue(seq, out var stepEntry))
+            {
+                var res = VoxelPhysicsEngine.StepPlayer(
+                    _worldCache.GetVoxel,
+                    _blocks,
+                    simPos,
+                    simVelX,
+                    simVelY,
+                    simVelZ,
+                    simGrounded,
+                    stepEntry.Input
+                );
+
+                simPos = res.Position;
+                simVelX = res.VelX;
+                simVelY = res.VelY;
+                simVelZ = res.VelZ;
+                simGrounded = res.IsGrounded;
+                simInWater = res.IsInWater;
+
+                _history[seq] = stepEntry with { Position = simPos };
+            }
+        }
+
+        WorldPosition = simPos;
+        _velX = simVelX;
+        _velY = simVelY;
+        _velZ = simVelZ;
+        _isGrounded = simGrounded;
+        _isInWater = simInWater;
     }
 }
