@@ -22,7 +22,7 @@ namespace ToruVox.Core.Physics
         double VelY,
         double VelZ,
         bool IsGrounded,
-        bool IsInWater);
+        bool IsInLiquid);
 
     // Player AABB voxel collision checks, sub-stepped movement, and integer 3D DDA raycasting
     public static class VoxelPhysicsEngine
@@ -34,7 +34,7 @@ namespace ToruVox.Core.Physics
          private const double HalfPlayerWidth = PlayerWidth * 0.5;
         private const double SkinEpsilon = 0.001;
 
-        public static bool CheckPlayerCollision(WorldInstance world, WorldEntityPos feetPos)
+        public static bool CheckPlayerCollision(IBlockAccessor world, WorldEntityPos feetPos)
         {
             return HasVoxelCollision(world.GetVoxel, world.BlockRegistry, feetPos);
         }
@@ -66,7 +66,6 @@ namespace ToruVox.Core.Physics
             if (shape.Boxes.Length == 0)
                 return true;
 
-            // Небольшой вертикальный отступ (0.02), чтобы микропогрешность приземления (feetPos.Y = 28.998) не блокировала установку блоков пола
             double pMinX = feetPos.X - HalfPlayerWidth - blockPos.X;
             double pMaxX = feetPos.X + HalfPlayerWidth - blockPos.X;
             double pMinY = feetPos.Y + 0.02 - blockPos.Y;
@@ -79,15 +78,11 @@ namespace ToruVox.Core.Physics
                 if (!box.Intersects(pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ))
                     continue;
 
-                // Если блок находится ниже подошвы игрока (на уровне пола), разрешаем лёгкое нависание краем ботинка (до 0.10 блока)
-                bool isFloorLevel = (feetPos.Y - blockPos.Y) >= box.MaxY - 0.05;
-                if (isFloorLevel)
-                {
-                    double overlapX = System.Math.Min(pMaxX, box.MaxX) - System.Math.Max(pMinX, box.MinX);
-                    double overlapZ = System.Math.Min(pMaxZ, box.MaxZ) - System.Math.Max(pMinZ, box.MinZ);
-                    if (overlapX <= 0.10 || overlapZ <= 0.10)
-                        continue;
-                }
+                // Если верхняя грань устанавливаемого блока находится не выше подошвы игрока (с учётом погрешности 0.05),
+                // игрок окажется НА блоке сверху, а не застрянет внутри него — разрешаем установку без лимита нависания.
+                bool isFloorOrBelow = (feetPos.Y - blockPos.Y) >= box.MaxY - 0.05;
+                if (isFloorOrBelow)
+                    continue;
 
                 return false;
             }
@@ -151,10 +146,16 @@ namespace ToruVox.Core.Physics
             return maxPen;
         }
 
+        public static bool IsSupported(IBlockAccessor world, WorldEntityPos feetPos)
+            => IsSupported(world.GetVoxel, world.BlockRegistry, feetPos);
+
         public static bool IsSupported(Func<WorldBlockPos, uint> getVoxel, Registry<BlockDefinition> blocks, WorldEntityPos feetPos)
         {
             return HasVoxelCollision(getVoxel, blocks, new WorldEntityPos(feetPos.X, feetPos.Y - 0.05, feetPos.Z));
         }
+
+        public static bool HasVoxelCollision(IBlockAccessor world, WorldEntityPos feetPos)
+            => HasVoxelCollision(world.GetVoxel, world.BlockRegistry, feetPos);
 
         public static bool HasVoxelCollision(Func<WorldBlockPos, uint> getVoxel, Registry<BlockDefinition> blocks, WorldEntityPos feetPos)
         {
@@ -210,15 +211,17 @@ namespace ToruVox.Core.Physics
             bool wasGrounded,
             PhysicsStepInput input)
         {
-            // Проверяем среду по объёму хитбокса игрока (ноги и туловище), чтобы не выпадать из воды на границе блока
-            var feetMedium = GetMediumInPlayerBox(getVoxel, blocks, startPos, 0.05);
+            // Проверяем среду по объёму хитбокса игрока (подошва и туловище), чтобы не выпадать из жидкости раньше реальной поверхности
+            var feetMedium = GetMediumInPlayerBox(getVoxel, blocks, startPos, 0.01);
             var bodyMedium = GetMediumInPlayerBox(getVoxel, blocks, startPos, PlayerHeight * 0.5);
-            var medium = bodyMedium.Buoyancy > 0f ? bodyMedium : feetMedium;
-            bool isInWater = medium.Buoyancy > 0f;
+            var subFeetMedium = GetMediumInPlayerBox(getVoxel, blocks, startPos, -0.08);
+            var medium = bodyMedium.IsLiquid ? bodyMedium : feetMedium;
+            bool isInLiquid = medium.IsLiquid;
+            bool isSkimmingLiquid = !isInLiquid && !wasGrounded && subFeetMedium.IsLiquid;
 
             double dt = System.Math.Clamp(input.DeltaTime, 0.0, 0.1);
             if (dt <= 0.0)
-                return new PhysicsStepResult(startPos, velX, velY, velZ, wasGrounded, isInWater);
+                return new PhysicsStepResult(startPos, velX, velY, velZ, wasGrounded, isInLiquid);
 
             double sin = System.Math.Sin(input.Yaw);
             double cos = System.Math.Cos(input.Yaw);
@@ -231,9 +234,10 @@ namespace ToruVox.Core.Physics
                 wishZ /= wishLen;
             }
 
-            double maxSpeed = input.IsFlying ? 14.0 : (isInWater ? 3.1 : (input.Sneak ? 2.2 : 5.4));
-            double accel = input.IsFlying ? 25.0 : (isInWater ? 10.0 : (wasGrounded ? 45.0 : 12.0));
-            double blend = System.Math.Clamp(accel * (1.0 - medium.Drag * 0.5) * dt, 0.0, 1.0);
+            double effectiveDrag = isSkimmingLiquid ? subFeetMedium.Drag : medium.Drag;
+            double maxSpeed = input.IsFlying ? 14.0 : ((isInLiquid || isSkimmingLiquid) ? 3.1 : (input.Sneak ? 2.2 : 5.4));
+            double accel = input.IsFlying ? 25.0 : ((isInLiquid || isSkimmingLiquid) ? 10.0 : (wasGrounded ? 45.0 : 12.0));
+            double blend = System.Math.Clamp(accel * (1.0 - effectiveDrag * 0.5) * dt, 0.0, 1.0);
 
             velX += (wishX * maxSpeed - velX) * blend;
             velZ += (wishZ * maxSpeed - velZ) * blend;
@@ -243,16 +247,34 @@ namespace ToruVox.Core.Physics
                 double up = (input.Jump ? 1.0 : 0.0) - (input.Sneak ? 1.0 : 0.0);
                 velY = up * 11.0;
             }
-            else if (isInWater)
+            else if (isInLiquid)
             {
                 velY -= 6.0 * dt;
                 if (input.Jump)
                 {
                     bool hittingShore = wishLen > 1e-6
-                        && HasVoxelCollision(getVoxel, blocks, new WorldEntityPos(startPos.X + wishX * 0.2, startPos.Y, startPos.Z + wishZ * 0.2))
-                        && !HasVoxelCollision(getVoxel, blocks, new WorldEntityPos(startPos.X + wishX * 0.2, startPos.Y + 1.05, startPos.Z + wishZ * 0.2));
+                        && HasVoxelCollision(getVoxel, blocks, new WorldEntityPos(startPos.X + wishX * 0.35, startPos.Y, startPos.Z + wishZ * 0.35))
+                        && !HasVoxelCollision(getVoxel, blocks, new WorldEntityPos(startPos.X + wishX * 0.35, startPos.Y + 1.05, startPos.Z + wishZ * 0.35));
 
-                    velY = hittingShore ? 7.2 : 4.2 * (medium.Buoyancy / 0.35);
+                    if (hittingShore)
+                    {
+                        velY = 7.2;
+                    }
+                    else
+                    {
+                        // Плавный демпфированный подъём к равновесной точке у поверхности воды (без осцилляций)
+                        bool deepSubmerged = GetMediumInPlayerBox(getVoxel, blocks, startPos, 0.25).IsLiquid;
+                        if (deepSubmerged)
+                        {
+                            double targetSpeed = 2.6 * (medium.Buoyancy / 0.35);
+                            velY += (targetSpeed - velY) * System.Math.Clamp(12.0 * dt, 0.0, 1.0);
+                        }
+                        else
+                        {
+                            // У самой поверхности плавно гасим вертикальную скорость к нулю (держимся на плаву ровно)
+                            velY += (0.15 - velY) * System.Math.Clamp(10.0 * dt, 0.0, 1.0);
+                        }
+                    }
                 }
                 velY *= System.Math.Max(0.0, 1.0 - medium.Drag * dt * 2.0);
                 if (velY < -3.5) velY = -3.5;
@@ -261,7 +283,8 @@ namespace ToruVox.Core.Physics
             {
                 if (wasGrounded && input.Jump)
                     velY = 8.2;
-                velY -= 24.0 * dt;
+                // При скольжении по самой поверхности воды смягчаем гравитацию для плавного покачивания
+                velY -= (isSkimmingLiquid ? 9.0 : 24.0) * dt;
             }
 
             double dx = velX * dt;
@@ -337,10 +360,10 @@ namespace ToruVox.Core.Physics
             if (!isGrounded && velY <= 0.0 && IsSupported(getVoxel, blocks, pos))
                 isGrounded = true;
 
-            return new PhysicsStepResult(pos, velX, velY, velZ, isGrounded, isInWater);
+            return new PhysicsStepResult(pos, velX, velY, velZ, isGrounded, isInLiquid);
         }
 
-        public static VoxelHit Raycast(WorldInstance world, WorldEntityPos origin, Vector3 direction, double maxDistance = 6.5, bool hitLiquids = false)
+        public static VoxelHit Raycast(IBlockAccessor world, WorldEntityPos origin, Vector3 direction, double maxDistance = 6.5, bool hitLiquids = false)
             => Raycast(world.GetVoxel, world.BlockRegistry, origin, direction, maxDistance, hitLiquids);
 
         public static VoxelHit Raycast(Func<WorldBlockPos, uint> getVoxel, WorldEntityPos origin, Vector3 direction, double maxDistance = 6.5, bool hitLiquids = false)
@@ -442,7 +465,7 @@ namespace ToruVox.Core.Physics
             }
 
             var def = blockRegistry.Get(id);
-            if (def.RenderPass == RenderPassType.Water)
+            if (def.Medium.IsLiquid)
             {
                 if (hitLiquids && !isStartVoxel)
                 {
@@ -561,20 +584,7 @@ namespace ToruVox.Core.Physics
 
         public static VoxelShape GetEffectiveShape(BlockDefinition def, uint voxel)
         {
-            int meta = (int)((voxel >> 20) & 0xFFF);
-            if (meta == 0)
-                return def.Shape;
-
-            if (def.Id == "base:stairs")
-                return VoxelShape.GetStairsShape(meta & 3, (meta & 4) != 0);
-
-            if (def.Id == "base:slab_h")
-                return (meta & 1) != 0 ? VoxelShape.SlabTop : VoxelShape.SlabBottom;
-
-            if (def.Id == "base:slab_v")
-                return VoxelShape.GetVerticalSlabShape(meta & 3);
-
-            return def.Shape;
+            return def.DynamicShape != null ? def.DynamicShape(voxel) : def.Shape;
         }
 
         private static MediumPhysics GetMediumInPlayerBox(
@@ -587,20 +597,20 @@ namespace ToruVox.Core.Physics
             double sampleOffset = HalfPlayerWidth * 0.85;
 
             var center = GetMediumAt(getVoxel, blocks, feetPos.X, wy, feetPos.Z);
-            if (center.Buoyancy > 0f)
+            if (center.IsLiquid)
                 return center;
 
             var m1 = GetMediumAt(getVoxel, blocks, feetPos.X - sampleOffset, wy, feetPos.Z - sampleOffset);
-            if (m1.Buoyancy > 0f) return m1;
+            if (m1.IsLiquid) return m1;
 
             var m2 = GetMediumAt(getVoxel, blocks, feetPos.X + sampleOffset, wy, feetPos.Z - sampleOffset);
-            if (m2.Buoyancy > 0f) return m2;
+            if (m2.IsLiquid) return m2;
 
             var m3 = GetMediumAt(getVoxel, blocks, feetPos.X - sampleOffset, wy, feetPos.Z + sampleOffset);
-            if (m3.Buoyancy > 0f) return m3;
+            if (m3.IsLiquid) return m3;
 
             var m4 = GetMediumAt(getVoxel, blocks, feetPos.X + sampleOffset, wy, feetPos.Z + sampleOffset);
-            if (m4.Buoyancy > 0f) return m4;
+            if (m4.IsLiquid) return m4;
 
             return center;
         }
@@ -614,32 +624,15 @@ namespace ToruVox.Core.Physics
                 return MediumPhysics.Air;
 
             var def = blocks.Get(runtimeId);
-            if (def.Medium.Buoyancy <= 0f)
+            if (!def.Medium.IsLiquid)
                 return def.Medium;
 
-            // Если сверху тоже вода, текущий воксель заполнен жидкостью на всю высоту (1.0)
+            // Если сверху тоже жидкость, текущий воксель заполнен на всю высоту (1.0)
             uint aboveVoxel = getVoxel(blockPos.Offset(0, 1, 0));
             uint aboveId = Chunk3D.ExtractRuntimeId(aboveVoxel);
-            bool hasWaterAbove = aboveId != CoreBlocks.AirRuntimeId && blocks.Get(aboveId).RenderPass == RenderPassType.Water;
+            bool hasLiquidAbove = aboveId != CoreBlocks.AirRuntimeId && blocks.Get(aboveId).Medium.IsLiquid;
 
-            double surfaceHeight = 1.0;
-            if (!hasWaterAbove)
-            {
-                int level = (int)((voxel >> 20) & 0x7);
-                if (level == 0)
-                    level = 5; // источник воды
-
-                surfaceHeight = level switch
-                {
-                    5 => 0.88,
-                    4 => 0.72,
-                    3 => 0.56,
-                    2 => 0.40,
-                    1 => 0.24,
-                    _ => 0.0
-                };
-            }
-
+            double surfaceHeight = hasLiquidAbove ? 1.0 : (def.MediumFillHeight?.Invoke(voxel) ?? 1.0);
             double localY = wy - System.Math.Floor(wy);
             return localY < surfaceHeight ? def.Medium : MediumPhysics.Air;
         }

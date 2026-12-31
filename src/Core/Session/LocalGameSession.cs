@@ -20,7 +20,7 @@ namespace ToruVox.Core.Session
         
         public PlayerEntity LocalPlayer { get; }
         
-        public WorldTime Time { get; } = new WorldTime();
+        public WorldTime Time => _worldTime;
         
         /// <summary>
         /// Продвинуть игровое время на заданное количество тиков
@@ -44,6 +44,17 @@ namespace ToruVox.Core.Session
                 if (_scheduledTickSet.Add((pos, targetTick)))
                     _scheduledTicks.Add((pos, targetTick));
             }
+        }
+
+        /// <summary>
+        /// Уведомляет ядро симуляции об изменении вокселя из внешнего модуля (физика блоков, вода, рост деревьев):
+        /// пересчитывает свет, обновляет кэш клиента и помечает чанки для перестройки меша.
+        /// </summary>
+        public void NotifyExternalBlockChanged(WorldBlockPos pos, uint oldVoxel, uint newVoxel)
+        {
+            _eventQueue.Enqueue(new BlockChangedEvent(pos, newVoxel));
+            _lightEngine.OnBlockChanged(World, pos, oldVoxel, newVoxel);
+            InvalidateChunkAndNeighbors(pos);
         }
         
         private readonly IWorldGenerator _generator;
@@ -86,6 +97,14 @@ namespace ToruVox.Core.Session
             };
             for (int i = 0; i < 12; i++)
                 UpdateChunksAroundPlayer();
+
+            // После генерации деревьев и структур поднимаем точку спавна над листвой/блоками, если игрок оказался внутри них
+            var safePos = new WorldEntityPos(8.5, surfaceHeight + 1, 8.5);
+            while (ToruVox.Core.Physics.VoxelPhysicsEngine.CheckPlayerCollision(World, safePos) && safePos.Y < surfaceHeight + 32)
+            {
+                safePos = new WorldEntityPos(safePos.X, safePos.Y + 1.0, safePos.Z);
+            }
+            LocalPlayer.Position = safePos;
         }
         
         public void Start()
@@ -113,162 +132,140 @@ namespace ToruVox.Core.Session
                 }
                 
                 stopwatch.Restart();
-                
-                // Обновляем время суток
-                _worldTime.Advance(1);
-                
-                // Обрабатываем отложенные тики блоков
-                lock (_tickLock)
-                {
-                    var currentTicks = _worldTime.TotalTicks;
-                    for (int i = _scheduledTicks.Count - 1; i >= 0; i--)
-                    {
-                        var (pos, executeAtTick) = _scheduledTicks[i];
-                        if (executeAtTick <= currentTicks)
-                        {
-                            _scheduledTicks.RemoveAt(i);
-                            _scheduledTickSet.Remove((pos, executeAtTick));
-                            OnScheduledBlockTick?.Invoke(World, pos);
-                        }
-                    }
-                }
-                
-                // Отправляем событие времени суток каждые 20 тиков (50ms * 20 = 1000ms)
-                if (_worldTime.TotalTicks % 20 == 0)
-                {
-                    _eventQueue.Enqueue(new WorldTimeEvent(
-                        _worldTime.TotalTicks,
-                        _worldTime.TimeOfDay,
-                        _worldTime.GetSunIntensity(),
-                        _worldTime.GetSunAngleRadians()));
-                }
-                 
-                // Обрабатываем команды из очереди
-                while (_commandQueue.TryDequeue(out IClientCommand? command))
-                {
-                    if (command is MovePlayerCommand cmd)
-                    {
-                        if (LocalPlayer.IsFlying || !ToruVox.Core.Physics.VoxelPhysicsEngine.CheckPlayerCollision(World, cmd.TargetPosition))
-                        {
-                            LocalPlayer.Position = cmd.TargetPosition;
-                            LocalPlayer.Yaw = cmd.Yaw;
-                            LocalPlayer.Pitch = cmd.Pitch;
-                            
-                            _eventQueue.Enqueue(new PlayerStateEvent(LocalPlayer.Position, LocalPlayer.Yaw, LocalPlayer.Pitch, LocalPlayer.IsFlying));
-                        }
-                    }
-                    else if (command is InputStateCommand inputCmd)
-                    {
-                        // Обновляем состояние игрока
-                        LocalPlayer.Yaw = inputCmd.Yaw;
-                        LocalPlayer.Pitch = inputCmd.Pitch;
-                        LocalPlayer.IsSneaking = inputCmd.Sneak;
-                        LocalPlayer.LastAckedSequence = inputCmd.SequenceId;
-                        
-                        // Вызываем физический движок для обновления позиции игрока
-                        var physicsResult = ToruVox.Core.Physics.VoxelPhysicsEngine.StepPlayer(
-                            World.GetVoxel,
-                            World.BlockRegistry,
-                            LocalPlayer.Position,
-                            LocalPlayer.VelX,
-                            LocalPlayer.VelY,
-                            LocalPlayer.VelZ,
-                            LocalPlayer.IsGrounded,
-                            new ToruVox.Core.Physics.PhysicsStepInput(
-                                inputCmd.MoveForward,
-                                inputCmd.MoveRight,
-                                inputCmd.Yaw,
-                                inputCmd.Jump,
-                                inputCmd.Sneak,
-                                LocalPlayer.IsFlying,
-                                inputCmd.DeltaTime
-                            )
-                        );
-                        
-                        // Обновляем состояние игрока результатами физики
-                        LocalPlayer.Position = physicsResult.Position;
-                        LocalPlayer.VelX = physicsResult.VelX;
-                        LocalPlayer.VelY = physicsResult.VelY;
-                        LocalPlayer.VelZ = physicsResult.VelZ;
-                        LocalPlayer.IsGrounded = physicsResult.IsGrounded;
-                        LocalPlayer.IsInWater = physicsResult.IsInWater;
-                        
-                        // Помещаем событие коррекции игрока в очередь событий
-                        _eventQueue.Enqueue(new PlayerCorrectionEvent(
-                            inputCmd.SequenceId,
-                            LocalPlayer.Position,
-                            LocalPlayer.VelX,
-                            LocalPlayer.VelY,
-                            LocalPlayer.VelZ,
-                            LocalPlayer.IsGrounded,
-                            LocalPlayer.IsInWater
-                        ));
-                    }
-                    else if (command is BreakBlockCommand breakCmd)
-                    {
-                        var oldVoxel = World.GetVoxel(breakCmd.Pos);
-                        World.SetVoxel(breakCmd.Pos, CoreBlocks.AirRuntimeId);
-                        _eventQueue.Enqueue(new BlockChangedEvent(breakCmd.Pos, CoreBlocks.AirRuntimeId));
-                        _lightEngine.OnBlockChanged(World, breakCmd.Pos, oldVoxel, CoreBlocks.AirRuntimeId);
-                        InvalidateChunkAndNeighbors(breakCmd.Pos);
-                        
-                        // Вызываем событие изменения блока для самого блока и его соседей
-                        OnBlockChanged?.Invoke(World, breakCmd.Pos, oldVoxel, CoreBlocks.AirRuntimeId);
-                        var neighbors = new[]
-                        {
-                            breakCmd.Pos.Offset(1, 0, 0),
-                            breakCmd.Pos.Offset(-1, 0, 0),
-                            breakCmd.Pos.Offset(0, 1, 0),
-                            breakCmd.Pos.Offset(0, -1, 0),
-                            breakCmd.Pos.Offset(0, 0, 1),
-                            breakCmd.Pos.Offset(0, 0, -1)
-                        };
-                        foreach (var neighbor in neighbors)
-                        {
-                            var neighborVoxel = World.GetVoxel(neighbor);
-                            OnBlockChanged?.Invoke(World, neighbor, neighborVoxel, CoreBlocks.AirRuntimeId);
-                        }
-                    }
-                    else if (command is PlaceBlockCommand placeCmd)
-                    {
-                        uint runtimeId = Chunk3D.ExtractRuntimeId(placeCmd.BlockRuntimeId);
-                        var blockDef = World.BlockRegistry.Get(runtimeId);
-                        if (ToruVox.Core.Physics.VoxelPhysicsEngine.CanPlaceBlock(LocalPlayer.Position, placeCmd.Pos, blockDef, placeCmd.BlockRuntimeId))
-                        {
-                            var oldVoxel = World.GetVoxel(placeCmd.Pos);
-                            World.SetVoxel(placeCmd.Pos, placeCmd.BlockRuntimeId);
+                TickOnce();
+            }
+        }
 
-                            _eventQueue.Enqueue(new BlockChangedEvent(placeCmd.Pos, placeCmd.BlockRuntimeId));
-                            _lightEngine.OnBlockChanged(World, placeCmd.Pos, oldVoxel, placeCmd.BlockRuntimeId);
-                            InvalidateChunkAndNeighbors(placeCmd.Pos);
-                            
-                            // Вызываем событие изменения блока для самого блока и его соседей
-                            OnBlockChanged?.Invoke(World, placeCmd.Pos, oldVoxel, placeCmd.BlockRuntimeId);
-                            var neighbors = new[]
-                            {
-                                placeCmd.Pos.Offset(1, 0, 0),
-                                placeCmd.Pos.Offset(-1, 0, 0),
-                                placeCmd.Pos.Offset(0, 1, 0),
-                                placeCmd.Pos.Offset(0, -1, 0),
-                                placeCmd.Pos.Offset(0, 0, 1),
-                                placeCmd.Pos.Offset(0, 0, -1)
-                            };
-                            foreach (var neighbor in neighbors)
-                            {
-                                var neighborVoxel = World.GetVoxel(neighbor);
-                                OnBlockChanged?.Invoke(World, neighbor, neighborVoxel, placeCmd.BlockRuntimeId);
-                            }
-                        }
-                    }
-                    else if (command is ToggleFlyCommand)
+        /// <summary>
+        /// Выполняет один шаг симуляции (1 тик = 50 мс). Используется игровым циклом и юнит-тестами.
+        /// </summary>
+        public void TickOnce()
+        {
+            // Обновляем время суток
+            _worldTime.Advance(1);
+            
+            // Обрабатываем отложенные тики блоков
+            lock (_tickLock)
+            {
+                var currentTicks = _worldTime.TotalTicks;
+                for (int i = _scheduledTicks.Count - 1; i >= 0; i--)
+                {
+                    var (pos, executeAtTick) = _scheduledTicks[i];
+                    if (executeAtTick <= currentTicks)
                     {
-                        LocalPlayer.IsFlying = !LocalPlayer.IsFlying;
+                        _scheduledTicks.RemoveAt(i);
+                        _scheduledTickSet.Remove((pos, executeAtTick));
+                        OnScheduledBlockTick?.Invoke(World, pos);
+                    }
+                }
+            }
+            
+            // Отправляем событие времени суток каждые 20 тиков (50ms * 20 = 1000ms)
+            if (_worldTime.TotalTicks % 20 == 0)
+            {
+                _eventQueue.Enqueue(new WorldTimeEvent(
+                    _worldTime.TotalTicks,
+                    _worldTime.TimeOfDay,
+                    _worldTime.GetSunIntensity(),
+                    _worldTime.GetSunAngleRadians()));
+            }
+             
+            // Обрабатываем команды из очереди
+            while (_commandQueue.TryDequeue(out IClientCommand? command))
+            {
+                if (command is MovePlayerCommand cmd)
+                {
+                    if (LocalPlayer.IsFlying || !ToruVox.Core.Physics.VoxelPhysicsEngine.CheckPlayerCollision(World, cmd.TargetPosition))
+                    {
+                        LocalPlayer.Position = cmd.TargetPosition;
+                        LocalPlayer.Yaw = cmd.Yaw;
+                        LocalPlayer.Pitch = cmd.Pitch;
+                        
                         _eventQueue.Enqueue(new PlayerStateEvent(LocalPlayer.Position, LocalPlayer.Yaw, LocalPlayer.Pitch, LocalPlayer.IsFlying));
                     }
                 }
-                
-                UpdateChunksAroundPlayer();
+                else if (command is InputStateCommand inputCmd)
+                {
+                    // Обновляем состояние игрока
+                    LocalPlayer.Yaw = inputCmd.Yaw;
+                    LocalPlayer.Pitch = inputCmd.Pitch;
+                    LocalPlayer.IsSneaking = inputCmd.Sneak;
+                    LocalPlayer.LastAckedSequence = inputCmd.SequenceId;
+                    
+                    // Вызываем физический движок для обновления позиции игрока
+                    var physicsResult = ToruVox.Core.Physics.VoxelPhysicsEngine.StepPlayer(
+                        World.GetVoxel,
+                        World.BlockRegistry,
+                        LocalPlayer.Position,
+                        LocalPlayer.VelX,
+                        LocalPlayer.VelY,
+                        LocalPlayer.VelZ,
+                        LocalPlayer.IsGrounded,
+                        new ToruVox.Core.Physics.PhysicsStepInput(
+                            inputCmd.MoveForward,
+                            inputCmd.MoveRight,
+                            inputCmd.Yaw,
+                            inputCmd.Jump,
+                            inputCmd.Sneak,
+                            LocalPlayer.IsFlying,
+                            inputCmd.DeltaTime
+                        )
+
+                    );
+                    
+                    // Обновляем состояние игрока результатами физики
+                    LocalPlayer.Position = physicsResult.Position;
+                    LocalPlayer.VelX = physicsResult.VelX;
+                    LocalPlayer.VelY = physicsResult.VelY;
+                    LocalPlayer.VelZ = physicsResult.VelZ;
+                    LocalPlayer.IsGrounded = physicsResult.IsGrounded;
+                    LocalPlayer.IsInLiquid = physicsResult.IsInLiquid;
+                    
+                    // Помещаем событие коррекции игрока в очередь событий
+                    _eventQueue.Enqueue(new PlayerCorrectionEvent(
+                        inputCmd.SequenceId,
+                        LocalPlayer.Position,
+                        LocalPlayer.VelX,
+                        LocalPlayer.VelY,
+                        LocalPlayer.VelZ,
+                        LocalPlayer.IsGrounded,
+                        LocalPlayer.IsInLiquid
+                    ));
+                }
+                else if (command is BreakBlockCommand breakCmd)
+                {
+                    var oldVoxel = World.GetVoxel(breakCmd.Pos);
+                    World.SetVoxel(breakCmd.Pos, CoreBlocks.AirRuntimeId);
+                    _eventQueue.Enqueue(new BlockChangedEvent(breakCmd.Pos, CoreBlocks.AirRuntimeId));
+                    _lightEngine.OnBlockChanged(World, breakCmd.Pos, oldVoxel, CoreBlocks.AirRuntimeId);
+                    InvalidateChunkAndNeighbors(breakCmd.Pos);
+                    
+                    OnBlockChanged?.Invoke(World, breakCmd.Pos, oldVoxel, CoreBlocks.AirRuntimeId);
+                }
+                else if (command is PlaceBlockCommand placeCmd)
+                {
+                    uint runtimeId = Chunk3D.ExtractRuntimeId(placeCmd.BlockRuntimeId);
+                    var blockDef = World.BlockRegistry.Get(runtimeId);
+                    if (ToruVox.Core.Physics.VoxelPhysicsEngine.CanPlaceBlock(LocalPlayer.Position, placeCmd.Pos, blockDef, placeCmd.BlockRuntimeId))
+                    {
+                        var oldVoxel = World.GetVoxel(placeCmd.Pos);
+                        World.SetVoxel(placeCmd.Pos, placeCmd.BlockRuntimeId);
+
+                        _eventQueue.Enqueue(new BlockChangedEvent(placeCmd.Pos, placeCmd.BlockRuntimeId));
+                        _lightEngine.OnBlockChanged(World, placeCmd.Pos, oldVoxel, placeCmd.BlockRuntimeId);
+                        InvalidateChunkAndNeighbors(placeCmd.Pos);
+                        
+                        OnBlockChanged?.Invoke(World, placeCmd.Pos, oldVoxel, placeCmd.BlockRuntimeId);
+                    }
+                }
+                else if (command is ToggleFlyCommand)
+                {
+                    LocalPlayer.IsFlying = !LocalPlayer.IsFlying;
+                    _eventQueue.Enqueue(new PlayerStateEvent(LocalPlayer.Position, LocalPlayer.Yaw, LocalPlayer.Pitch, LocalPlayer.IsFlying));
+                }
             }
+            
+            UpdateChunksAroundPlayer();
         }
         
         public void SendCommand(IClientCommand command)

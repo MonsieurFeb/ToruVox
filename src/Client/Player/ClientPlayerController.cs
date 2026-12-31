@@ -25,6 +25,8 @@ public partial class ClientPlayerController : Node3D
 
     public event Action<string>? OnSelectedBlockChanged;
 
+    public VoxelHit CurrentHit => VoxelPhysicsEngine.Raycast(_worldCache.GetVoxel, _blocks, EyePosition, LookDir, 6.5, hitLiquids: false);
+
     private IGameSession _session = null!;
     private ClientWorldCache _worldCache = null!;
     private Registry<BlockDefinition> _blocks = null!;
@@ -36,7 +38,7 @@ public partial class ClientPlayerController : Node3D
     private double _velY;
     private double _velZ;
     private bool _isGrounded;
-    private bool _isInWater;
+    private bool _isInLiquid;
     private int _sequenceId;
 
     // Буфер истории последних кадров для reconciliation
@@ -110,31 +112,21 @@ public partial class ClientPlayerController : Node3D
             else if (mb.ButtonIndex == MouseButton.Left)
             {
                 if (Input.MouseMode != Input.MouseModeEnum.Captured) { Input.MouseMode = Input.MouseModeEnum.Captured; return; }
-                var hit = VoxelPhysicsEngine.Raycast(_worldCache.GetVoxel, _blocks, EyePosition, LookDir, 6.5, hitLiquids: false);
-                if (hit.Hit)
+                var cmd = PlayerInteractionHelper.TryCreateBreakCommand(_worldCache.GetVoxel, _blocks, EyePosition, Yaw, Pitch);
+                if (cmd != null)
                 {
-                    _worldCache.SetBlockLocal(hit.BlockPos, 0);
-                    _session.SendCommand(new BreakBlockCommand(hit.BlockPos));
+                    _worldCache.SetBlockLocal(cmd.Pos, 0);
+                    _session.SendCommand(cmd);
                 }
             }
             else if (mb.ButtonIndex == MouseButton.Right && SelectedBlockRuntimeId != 0)
             {
-                var hit = VoxelPhysicsEngine.Raycast(_worldCache.GetVoxel, _blocks, EyePosition, LookDir, 6.5, hitLiquids: false);
-                if (hit.Hit)
+                var cmd = PlayerInteractionHelper.TryCreatePlaceCommand(
+                    _worldCache.GetVoxel, _blocks, WorldPosition, Yaw, Pitch, SelectedBlockRuntimeId);
+                if (cmd != null)
                 {
-                    var placePos = hit.BlockPos.Offset((int)hit.Normal.X, (int)hit.Normal.Y, (int)hit.Normal.Z);
-                    uint existingId = Chunk3D.ExtractRuntimeId(_worldCache.GetVoxel(placePos));
-                    bool canReplace = existingId == CoreBlocks.AirRuntimeId || _blocks.Get(existingId).RenderPass == RenderPassType.Water;
-
-                    if (canReplace)
-                    {
-                        var blockDef = _blocks.Get(SelectedBlockRuntimeId);
-                        if (VoxelPhysicsEngine.CanPlaceBlock(WorldPosition, placePos, blockDef, SelectedBlockRuntimeId))
-                        {
-                            _worldCache.SetBlockLocal(placePos, SelectedBlockRuntimeId);
-                            _session.SendCommand(new PlaceBlockCommand(placePos, SelectedBlockRuntimeId));
-                        }
-                    }
+                    _worldCache.SetBlockLocal(cmd.Pos, cmd.BlockRuntimeId);
+                    _session.SendCommand(cmd);
                 }
             }
         }
@@ -150,7 +142,7 @@ public partial class ClientPlayerController : Node3D
         bool jump = Input.IsKeyPressed(Key.Space);
         bool sneak = Input.IsKeyPressed(Key.Shift);
 
-        // Вызываем VoxelPhysicsEngine.StepPlayer
+        // Вызываем VoxelPhysicsEngine.StepPlayer (используем _sequenceId * 0.05 для синхронной фазы волн с сервером)
         var input = new PhysicsStepInput(forward, strafe, Yaw, jump, sneak, IsFlying, (float)dt);
         var result = VoxelPhysicsEngine.StepPlayer(
             _worldCache.GetVoxel,
@@ -169,7 +161,7 @@ public partial class ClientPlayerController : Node3D
         _velY = result.VelY;
         _velZ = result.VelZ;
         _isGrounded = result.IsGrounded;
-        _isInWater = result.IsInWater;
+        _isInLiquid = result.IsInLiquid;
 
         // Обновляем буфер истории
         _history[_sequenceId] = new InputHistoryEntry(WorldPosition, input);
@@ -228,7 +220,7 @@ public partial class ClientPlayerController : Node3D
         double simVelY = correction.VelY;
         double simVelZ = correction.VelZ;
         bool simGrounded = correction.IsGrounded;
-        bool simInWater = correction.IsInWater;
+        bool simInLiquid = correction.IsInLiquid;
 
         _history[correction.SequenceId] = entry with { Position = simPos };
 
@@ -252,7 +244,7 @@ public partial class ClientPlayerController : Node3D
                 simVelY = res.VelY;
                 simVelZ = res.VelZ;
                 simGrounded = res.IsGrounded;
-                simInWater = res.IsInWater;
+                simInLiquid = res.IsInLiquid;
 
                 _history[seq] = stepEntry with { Position = simPos };
             }
@@ -263,6 +255,7 @@ public partial class ClientPlayerController : Node3D
         _velY = simVelY;
         _velZ = simVelZ;
         _isGrounded = simGrounded;
-        _isInWater = simInWater;
+        _isInLiquid = simInLiquid;
+
     }
 }

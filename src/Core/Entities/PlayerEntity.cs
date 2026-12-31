@@ -16,7 +16,7 @@ namespace ToruVox.Core.Entities
         public double VelZ { get; set; }
         public bool IsGrounded { get; set; }
         public bool IsSneaking { get; set; }
-        public bool IsInWater { get; set; }
+        public bool IsInLiquid { get; set; }
         public int LastAckedSequence { get; set; }
     }
 }

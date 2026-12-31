@@ -8,12 +8,9 @@ public readonly record struct AabbBox(float MinX, float MinY, float MinZ, float 
 {
     public bool Intersects(double minX, double minY, double minZ, double maxX, double maxY, double maxZ)
     {
-        return !(maxX <= minX || 
-                 maxY <= minY || 
-                 maxZ <= minZ || 
-                 minX >= maxX || 
-                 minY >= maxY || 
-                 minZ >= maxZ);
+        return maxX > MinX && minX < MaxX &&
+               maxY > MinY && minY < MaxY &&
+               maxZ > MinZ && minZ < MaxZ;
     }
 }
 
@@ -36,28 +33,28 @@ public sealed class VoxelShape
 
     public static VoxelShape GetStairsShape(int rotation, bool upsideDown)
     {
-        // Ступеньки: нижняя/верхняя часть с поворотом
         var boxes = new List<AabbBox>();
-        
-        // Основная часть ступени
+
         if (upsideDown)
         {
-            // Верхняя часть ступени
+            // Верхняя сплошная плита + нижняя ступенька на северной стороне (Z: 0..0.5)
             boxes.Add(new AabbBox(0f, 0.5f, 0f, 1f, 1f, 1f));
+            boxes.Add(new AabbBox(0f, 0f, 0f, 1f, 0.5f, 0.5f));
         }
         else
         {
-            // Нижняя часть ступени
+            // Нижняя сплошная плита + верхняя ступенька на северной стороне (Z: 0..0.5)
             boxes.Add(new AabbBox(0f, 0f, 0f, 1f, 0.5f, 1f));
+            boxes.Add(new AabbBox(0f, 0.5f, 0f, 1f, 1f, 0.5f));
         }
 
-        // Поворот: 0 = север, 1 = восток, 2 = юг, 3 = запад
-        switch (rotation)
+        // Поворот: 0 = север (-Z), 1 = восток (+X), 2 = юг (+Z), 3 = запад (-X)
+        switch (rotation & 3)
         {
             case 0: // Север
                 break;
             case 1: // Восток
-                boxes = boxes.Select(b => new AabbBox(1f - b.MinZ, b.MinY, b.MinX, 1f - b.MaxZ, b.MaxY, b.MaxX)).ToList();
+                boxes = boxes.Select(b => new AabbBox(1f - b.MaxZ, b.MinY, b.MinX, 1f - b.MinZ, b.MaxY, b.MaxX)).ToList();
                 break;
             case 2: // Юг
                 boxes = boxes.Select(b => new AabbBox(1f - b.MaxX, b.MinY, 1f - b.MaxZ, 1f - b.MinX, b.MaxY, 1f - b.MinZ)).ToList();

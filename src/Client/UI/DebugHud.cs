@@ -1,5 +1,6 @@
 using Godot;
 using ToruVox.Core.Math;
+using ToruVox.Core.Physics;
 
 namespace ToruVox.Client.UI;
 
@@ -70,11 +71,12 @@ public partial class DebugHud : CanvasLayer
         _root.AddChild(bar);
     }
 
-    public void UpdateTelemetry(WorldEntityPos pos, int fps, bool isFlying)
+    public void UpdateTelemetry(WorldEntityPos pos, float yaw, float pitch, VoxelHit hit, int fps, bool isFlying)
     {
         if (_statsLabel == null) return;
         var chunk = pos.ToBlockPos().ChunkCoord;
-        _statsLabel.Text = $"XYZ: {pos.X:F2} / {pos.Y:F2} / {pos.Z:F2}\nCHUNK: {chunk.Cx}, {chunk.Cy}, {chunk.Cz}\nFPS: {fps} | FLY: {(isFlying ? "ON" : "OFF")}";
+        string hitStr = hit.Hit ? $"{hit.BlockPos.X}, {hit.BlockPos.Y}, {hit.BlockPos.Z} (N: {hit.Normal.X},{hit.Normal.Y},{hit.Normal.Z})" : "none";
+        _statsLabel.Text = $"XYZ: {pos.X:F2} / {pos.Y:F2} / {pos.Z:F2}\nCHUNK: {chunk.Cx}, {chunk.Cy}, {chunk.Cz}\nPITCH: {pitch:F2} | YAW: {yaw:F2}\nHIT: {hitStr}\nFPS: {fps} | FLY: {(isFlying ? "ON" : "OFF")}";
     }
 
     public void SetSelectedBlock(string blockId)

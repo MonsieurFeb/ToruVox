@@ -40,7 +40,7 @@ namespace ToruVox.Client.Render
                             continue;
 
                         var vis = visuals.Get(runtimeId);
-                        if (vis.RenderPass != RenderPassType.Water)
+                        if (vis.RenderPass != RenderPassType.Liquid)
                             continue;
 
                         float topY = GetWaterTopY(snapshot, visuals, lx + 1, ly + 1, lz + 1, voxel);
@@ -64,9 +64,9 @@ namespace ToruVox.Client.Render
 
                             float bottomY = 0.0f;
 
-                            if (nVis.RenderPass == RenderPassType.Water)
+                            if (nVis.RenderPass == RenderPassType.Liquid)
                             {
-                                // Верхнюю и нижнюю грани между двумя блоками воды не рисуем
+                                // Верхнюю и нижнюю грани между двумя блоками жидкости не рисуем
                                 if (faceIdx == 0 || faceIdx == 1)
                                     continue;
 
@@ -206,7 +206,7 @@ namespace ToruVox.Client.Render
             {
                 uint topVoxel = snapshot.GetVoxel(px, py + 1, pz);
                 var topVis = visuals.Get(Chunk3D.ExtractRuntimeId(topVoxel));
-                if (topVis.RenderPass == RenderPassType.Water)
+                if (topVis.RenderPass == RenderPassType.Liquid)
                     return 1.0f;
             }
 

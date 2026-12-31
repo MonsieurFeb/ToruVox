@@ -293,6 +293,7 @@ public static class BaseBlocks
         )
         {
             Shape = VoxelShape.SlabBottom,
+            DynamicShape = voxel => (((voxel >> 20) & 1) != 0) ? VoxelShape.SlabTop : VoxelShape.SlabBottom,
             RenderPass = RenderPassType.NonFull,
             LightOpacity = 1
         });
@@ -313,6 +314,7 @@ public static class BaseBlocks
         )
         {
             Shape = VoxelShape.GetVerticalSlabShape(0),
+            DynamicShape = voxel => VoxelShape.GetVerticalSlabShape((int)((voxel >> 20) & 3)),
             RenderPass = RenderPassType.NonFull,
             LightOpacity = 1
         });
@@ -333,6 +335,11 @@ public static class BaseBlocks
         )
         {
             Shape = VoxelShape.GetStairsShape(0, false),
+            DynamicShape = voxel =>
+            {
+                int meta = (int)((voxel >> 20) & 0xFFF);
+                return VoxelShape.GetStairsShape(meta & 3, (meta & 4) != 0);
+            },
             RenderPass = RenderPassType.NonFull,
             LightOpacity = 1
         });
@@ -357,6 +364,23 @@ public static class BaseBlocks
             LightOpacity = 0
         });
         
+        static double GetWaterFillHeight(uint voxel)
+        {
+            int level = (int)((voxel >> 20) & 0x7);
+            if (level == 0)
+                level = 5;
+
+            return level switch
+            {
+                5 => 0.88,
+                4 => 0.72,
+                3 => 0.56,
+                2 => 0.40,
+                1 => 0.24,
+                _ => 0.0
+            };
+        }
+
         blocks.Register(WaterSource, new BlockDefinition(
             WaterSource,
             false,
@@ -373,9 +397,10 @@ public static class BaseBlocks
         )
         {
             Shape = VoxelShape.Empty,
-            RenderPass = RenderPassType.Water,
+            RenderPass = RenderPassType.Liquid,
             LightOpacity = 2,
-            Medium = MediumPhysics.Water
+            Medium = MediumPhysics.Liquid,
+            MediumFillHeight = GetWaterFillHeight
         });
         
         blocks.Register(WaterFlowing, new BlockDefinition(
@@ -394,9 +419,10 @@ public static class BaseBlocks
         )
         {
             Shape = VoxelShape.Empty,
-            RenderPass = RenderPassType.Water,
+            RenderPass = RenderPassType.Liquid,
             LightOpacity = 2,
-            Medium = MediumPhysics.Water
+            Medium = MediumPhysics.Liquid,
+            MediumFillHeight = GetWaterFillHeight
         });
 
         // Register tags

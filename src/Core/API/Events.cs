@@ -19,5 +19,5 @@ namespace ToruVox.Core.API
     
     public record WorldTimeEvent(long TotalTicks, long TimeOfDay, float SunIntensity, float SunAngleRadians) : ISessionEvent;
     
-    public record PlayerCorrectionEvent(int SequenceId, WorldEntityPos AuthoritativePos, double VelX, double VelY, double VelZ, bool IsGrounded, bool IsInWater) : ISessionEvent;
+    public record PlayerCorrectionEvent(int SequenceId, WorldEntityPos AuthoritativePos, double VelX, double VelY, double VelZ, bool IsGrounded, bool IsInLiquid) : ISessionEvent;
 }

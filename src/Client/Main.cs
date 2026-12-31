@@ -89,6 +89,7 @@ public partial class Main : Node3D
         contentContext.ScheduleBlockTick = _session.ScheduleBlockTick;
         _session.OnBlockChanged += contentContext.NotifyBlockChanged;
         _session.OnScheduledBlockTick += contentContext.NotifyScheduledTick;
+        contentContext.OnBlockChanged += (_, pos, oldV, newV) => _session.NotifyExternalBlockChanged(pos, oldV, newV);
 
         _session.Start();
 
@@ -111,6 +112,7 @@ public partial class Main : Node3D
         }
 
         _skyController.Initialize(sunLight, worldEnv, _renderPool);
+        _skyController.ApplyWorldTime(_session.Time.GetSunIntensity(), (int)_session.Time.TimeOfDay);
 
         _player = new ClientPlayerController();
         AddChild(_player);
@@ -138,6 +140,10 @@ public partial class Main : Node3D
             else if (ev is PlayerCorrectionEvent correction)
             {
                 _player.ApplyServerCorrection(correction);
+            }
+            else if (ev is BlockChangedEvent blockEv)
+            {
+                _worldCache.SetBlockLocal(blockEv.Pos, blockEv.NewVoxel);
             }
         }
 
@@ -183,7 +189,7 @@ public partial class Main : Node3D
             _session.AdvanceTime(100);
         }
 
-        _hud.UpdateTelemetry(_player.WorldPosition, (int)Engine.GetFramesPerSecond(), _player.IsFlying);
+        _hud.UpdateTelemetry(_player.WorldPosition, _player.Yaw, _player.Pitch, _player.CurrentHit, (int)Engine.GetFramesPerSecond(), _player.IsFlying);
     }
 
     public override void _ExitTree()

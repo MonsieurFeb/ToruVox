@@ -17,6 +17,8 @@ namespace ToruVox.Core.Blocks
         public CollapseProperties? Collapse { get; init; } = null;
         public DecayProperties? Decay { get; init; } = null;
         public MediumPhysics Medium { get; init; } = MediumPhysics.Air;
+        public Func<uint, VoxelShape>? DynamicShape { get; init; } = null;
+        public Func<uint, double>? MediumFillHeight { get; init; } = null;
 
         public BlockDefinition()
         {

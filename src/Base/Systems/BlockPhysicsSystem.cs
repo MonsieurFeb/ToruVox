@@ -34,7 +34,7 @@ public sealed class BlockPhysicsSystem
         // Пометить затронутый чанк как измененный
         if (world.TryGetChunk(pos.ChunkCoord, out var chunk))
         {
-            chunk.IsDirty = true;
+            chunk?.IsDirty = true;
             
             // Пометить соседние чанки, если позиция находится на границе
             if (pos.LocalX == 0 || pos.LocalX == 15 ||
@@ -56,7 +56,7 @@ public sealed class BlockPhysicsSystem
                 {
                     if (world.TryGetChunk(neighborCoord, out var neighborChunk))
                     {
-                        neighborChunk.IsDirty = true;
+                        neighborChunk?.IsDirty = true;
                     }
                 }
             }
@@ -110,15 +110,16 @@ public sealed class BlockPhysicsSystem
             }
         }
         
-        // Сыпучесть
-        if (def.Collapse != null)
+        // Сыпучесть (игнорируем CollapseProperties.None, где и VerticalFall=false, и HorizontalSlideRadius=0)
+        if (def.Collapse is { } collapse && (collapse.VerticalFall || collapse.HorizontalSlideRadius > 0))
+
         {
             var downPos = pos.Offset(0, -1, 0);
             var downId = Chunk3D.ExtractRuntimeId(world.GetVoxel(downPos));
             var downDef = world.BlockRegistry.Get(downId);
             
-            // Если под блоком воздух или вода
-            if (downId == 0 || downDef.RenderPass == RenderPassType.Water)
+            // Если под блоком воздух или жидкость
+            if (downId == 0 || downDef.RenderPass == RenderPassType.Liquid)
             {
                 // Переместить блок вниз
                 SetBlockAndNotify(world, pos, voxel, 0);
@@ -130,7 +131,7 @@ public sealed class BlockPhysicsSystem
             }
             
             // Если есть горизонтальное смещение (песок, ил)
-            if (def.Collapse.Value.HorizontalSlideRadius > 0)
+            if (collapse.HorizontalSlideRadius > 0)
             {
                 // Проверить 4 горизонтальных направления
                 var directions = new[] { (1, 0), (-1, 0), (0, 1), (0, -1) };
@@ -152,8 +153,8 @@ public sealed class BlockPhysicsSystem
                         var diagId = Chunk3D.ExtractRuntimeId(diagVoxel);
                         var diagDef = world.BlockRegistry.Get(diagId);
                         
-                        // Проверить, что по диагонали снизу тоже пусто или вода
-                        if (diagId == 0 || diagDef.RenderPass == RenderPassType.Water)
+                        // Проверить, что по диагонали снизу тоже пусто или жидкость
+                        if (diagId == 0 || diagDef.RenderPass == RenderPassType.Liquid)
                         {
                             // Переместить блок на диагональную позицию
                             SetBlockAndNotify(world, pos, voxel, 0);
@@ -205,7 +206,7 @@ public sealed class BlockPhysicsSystem
                 foreach (var nPos in neighbors)
                 {
                     // Если уже в visited или dist + 1 > maxRadius, пропустить
-                    if (visited.Contains(nPos) || dist + 1 >= maxRadius)
+                    if (visited.Contains(nPos) || dist + 1 > maxRadius)
                         continue;
                     
                     visited.Add(nPos);
