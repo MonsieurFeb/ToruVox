@@ -17,10 +17,14 @@
 ```text
 ToruVox/
 ├── ToruVox.sln
-└── src/
-    ├── ToruVox.Core/       # Pure C# (net10.0): 20 TPS session, 16x16x16 chunks, registries, physics, mod loader
-    ├── ToruVox.Base/       # Official base content module (compiles to mods/base/ with module.json)
-    └── ToruVox.Client/     # Godot 4.7 (.NET): Camera-relative rendering, GreedyMesher3D, programmatic UI
+├── src/
+│   ├── ToruVox.Core/       # Pure C# (net10.0): 20 TPS session, 16x16x16 chunks, registries, physics, mod loader
+│   ├── ToruVox.Client/     # Godot 4.7 (.NET): Camera-relative rendering, GreedyMesher3D, programmatic UI
+│   └── ToruVox.Base/       # Official base content module (compiles to mods/base/ with module.json)
+├── tools/
+│   └── ArchGen/            # Pure C# (net10.0): CLI code-structure scanner generating architecture.md & Mermaid graphs
+└── tests/
+    └── ToruVox.Tests/      # xUnit (net10.0): Headless 20 TPS simulation, physics, lighting, and fluid unit/integration tests
 ```
 
 ## Current Status

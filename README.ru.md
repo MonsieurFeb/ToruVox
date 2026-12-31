@@ -17,10 +17,14 @@
 ```text
 ToruVox/
 ├── ToruVox.sln
-└── src/
-    ├── ToruVox.Core/       # Чистый C# (net10.0): сессия 20 TPS, чанки 16x16x16, реестры, физика, загрузчик модов
-    ├── ToruVox.Base/       # Официальный базовый модуль (собирается в mods/base/ с манифестом module.json)
-    └── ToruVox.Client/     # Godot 4.7 (.NET): Camera-Relative рендер, GreedyMesher3D, программный UI
+├── src/
+│   ├── ToruVox.Core/       # Чистый C# (net10.0): сессия 20 TPS, чанки 16x16x16, реестры, физика, загрузчик модов
+│   ├── ToruVox.Client/     # Godot 4.7 (.NET): Camera-Relative рендер, GreedyMesher3D, программный UI
+│   └── ToruVox.Base/       # Официальный базовый модуль (собирается в mods/base/ с манифестом module.json)
+├── tools/
+│   └── ArchGen/            # Чистый C# (net10.0): CLI-сканер архитектуры, генерирующий architecture.md и диаграммы Mermaid
+└── tests/
+    └── ToruVox.Tests/      # xUnit (net10.0): headless-тесты симуляции 20 TPS, физики, освещения и жидкостей
 ```
 
 ## Текущий статус
