@@ -1,11 +1,12 @@
+using ToruVox.Base.Items;
 using ToruVox.Core.Blocks;
-using ToruVox.Core.Modding;
 using ToruVox.Core.Registries;
-using System.Collections.Generic;
 
 namespace ToruVox.Base.Blocks;
 
-// Registers standard terrain, wood, stone, ore, workbench, and glass blocks
+/// <summary>
+/// Registers standard terrain, wood, stone, ore, light, and shaped blocks with mining progression and drop tables.
+/// </summary>
 public static class BaseBlocks
 {
     public const string Grass = "base:grass";
@@ -33,7 +34,7 @@ public static class BaseBlocks
     public static void Register(Registry<BlockDefinition> blocks, TagRegistry tags)
     {
         // TextureKeys order: [0: +X, 1: -X, 2: +Y (top), 3: -Y (bottom), 4: +Z, 5: -Z]
-        
+
         blocks.Register(Grass, new BlockDefinition(
             Grass,
             true,
@@ -42,12 +43,18 @@ public static class BaseBlocks
             {
                 "base:grass_side", // +X
                 "base:grass_side", // -X
-                "base:grass_top",   // +Y (top)
-                "base:dirt",        // -Y (bottom)
+                "base:grass_top",  // +Y (top)
+                "base:dirt",       // -Y (bottom)
                 "base:grass_side", // +Z
                 "base:grass_side"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 0.6f,
+            EffectiveToolTag = "core:shovels",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Dirt)]
+        });
 
         blocks.Register(Dirt, new BlockDefinition(
             Dirt,
@@ -62,7 +69,13 @@ public static class BaseBlocks
                 "base:dirt", // +Z
                 "base:dirt"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 0.5f,
+            EffectiveToolTag = "core:shovels",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Dirt)]
+        });
 
         blocks.Register(Stone, new BlockDefinition(
             Stone,
@@ -77,7 +90,13 @@ public static class BaseBlocks
                 "base:stone", // +Z
                 "base:stone"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 1.5f,
+            EffectiveToolTag = "core:pickaxes",
+            MinToolTier = 1,
+            DropTable = [new BlockDropEntry(Cobblestone)]
+        });
 
         blocks.Register(Log, new BlockDefinition(
             Log,
@@ -87,17 +106,23 @@ public static class BaseBlocks
             {
                 "base:log_side", // +X
                 "base:log_side", // -X
-                "base:log_top",   // +Y (top)
-                "base:log_top",   // -Y (bottom)
+                "base:log_top",  // +Y (top)
+                "base:log_top",  // -Y (bottom)
                 "base:log_side", // +Z
                 "base:log_side"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 2.0f,
+            EffectiveToolTag = "core:axes",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Log)]
+        });
 
         blocks.Register(Leaves, new BlockDefinition(
             Leaves,
             true,
-            false, // IsOpaque: false
+            false,
             new[]
             {
                 "base:leaves", // +X
@@ -109,7 +134,14 @@ public static class BaseBlocks
             }
         )
         {
-            Decay = new DecayProperties("core:logs", 4, 20)
+            Decay = new DecayProperties("core:logs", 4, 20),
+            Hardness = 0.2f,
+            MinToolTier = 0,
+            DropTable =
+            [
+                new BlockDropEntry(Sapling, 1, 1, 0.08f),
+                new BlockDropEntry(BaseItems.Stick, 1, 2, 0.12f)
+            ]
         });
 
         blocks.Register(Planks, new BlockDefinition(
@@ -125,7 +157,13 @@ public static class BaseBlocks
                 "base:planks", // +Z
                 "base:planks"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 2.0f,
+            EffectiveToolTag = "core:axes",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Planks)]
+        });
 
         blocks.Register(Cobblestone, new BlockDefinition(
             Cobblestone,
@@ -140,7 +178,13 @@ public static class BaseBlocks
                 "base:cobblestone", // +Z
                 "base:cobblestone"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 2.0f,
+            EffectiveToolTag = "core:pickaxes",
+            MinToolTier = 1,
+            DropTable = [new BlockDropEntry(Cobblestone)]
+        });
 
         blocks.Register(CoalOre, new BlockDefinition(
             CoalOre,
@@ -155,7 +199,13 @@ public static class BaseBlocks
                 "base:coal_ore", // +Z
                 "base:coal_ore"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 3.0f,
+            EffectiveToolTag = "core:pickaxes",
+            MinToolTier = 1,
+            DropTable = [new BlockDropEntry(BaseItems.Coal)]
+        });
 
         blocks.Register(IronOre, new BlockDefinition(
             IronOre,
@@ -170,7 +220,13 @@ public static class BaseBlocks
                 "base:iron_ore", // +Z
                 "base:iron_ore"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 3.0f,
+            EffectiveToolTag = "core:pickaxes",
+            MinToolTier = 2,
+            DropTable = [new BlockDropEntry(BaseItems.RawIron)]
+        });
 
         blocks.Register(GoldOre, new BlockDefinition(
             GoldOre,
@@ -185,7 +241,13 @@ public static class BaseBlocks
                 "base:gold_ore", // +Z
                 "base:gold_ore"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 3.0f,
+            EffectiveToolTag = "core:pickaxes",
+            MinToolTier = 3,
+            DropTable = [new BlockDropEntry(GoldOre)]
+        });
 
         blocks.Register(DiamondOre, new BlockDefinition(
             DiamondOre,
@@ -200,7 +262,13 @@ public static class BaseBlocks
                 "base:diamond_ore", // +Z
                 "base:diamond_ore"  // -Z
             }
-        ));
+        )
+        {
+            Hardness = 3.5f,
+            EffectiveToolTag = "core:pickaxes",
+            MinToolTier = 3,
+            DropTable = [new BlockDropEntry(BaseItems.Diamond)]
+        });
 
         blocks.Register(Sand, new BlockDefinition(
             Sand,
@@ -217,9 +285,13 @@ public static class BaseBlocks
             }
         )
         {
-            Collapse = new CollapseProperties(true, 1)
+            Collapse = new CollapseProperties(true, 1),
+            Hardness = 0.5f,
+            EffectiveToolTag = "core:shovels",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Sand)]
         });
-        
+
         blocks.Register(Gravel, new BlockDefinition(
             Gravel,
             true,
@@ -235,9 +307,13 @@ public static class BaseBlocks
             }
         )
         {
-            Collapse = new CollapseProperties(true, 0)
+            Collapse = new CollapseProperties(true, 0),
+            Hardness = 0.6f,
+            EffectiveToolTag = "core:shovels",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Gravel)]
         });
-        
+
         blocks.Register(Silt, new BlockDefinition(
             Silt,
             true,
@@ -253,9 +329,13 @@ public static class BaseBlocks
             }
         )
         {
-            Collapse = new CollapseProperties(true, 1)
+            Collapse = new CollapseProperties(true, 1),
+            Hardness = 0.5f,
+            EffectiveToolTag = "core:shovels",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Silt)]
         });
-        
+
         blocks.Register(Torch, new BlockDefinition(
             Torch,
             false,
@@ -274,9 +354,11 @@ public static class BaseBlocks
             Shape = VoxelShape.TorchFloor,
             RenderPass = RenderPassType.Cutout,
             LightEmission = 14,
-            LightOpacity = 0
+            LightOpacity = 0,
+            Hardness = 0f,
+            DropTable = [new BlockDropEntry(Torch)]
         });
-        
+
         blocks.Register(SlabH, new BlockDefinition(
             SlabH,
             true,
@@ -295,9 +377,13 @@ public static class BaseBlocks
             Shape = VoxelShape.SlabBottom,
             DynamicShape = voxel => (((voxel >> 20) & 1) != 0) ? VoxelShape.SlabTop : VoxelShape.SlabBottom,
             RenderPass = RenderPassType.NonFull,
-            LightOpacity = 1
+            LightOpacity = 1,
+            Hardness = 2.0f,
+            EffectiveToolTag = "core:axes",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(SlabH)]
         });
-        
+
         blocks.Register(SlabV, new BlockDefinition(
             SlabV,
             true,
@@ -316,9 +402,13 @@ public static class BaseBlocks
             Shape = VoxelShape.GetVerticalSlabShape(0),
             DynamicShape = voxel => VoxelShape.GetVerticalSlabShape((int)((voxel >> 20) & 3)),
             RenderPass = RenderPassType.NonFull,
-            LightOpacity = 1
+            LightOpacity = 1,
+            Hardness = 2.0f,
+            EffectiveToolTag = "core:pickaxes",
+            MinToolTier = 1,
+            DropTable = [new BlockDropEntry(SlabV)]
         });
-        
+
         blocks.Register(Stairs, new BlockDefinition(
             Stairs,
             true,
@@ -341,9 +431,13 @@ public static class BaseBlocks
                 return VoxelShape.GetStairsShape(meta & 3, (meta & 4) != 0);
             },
             RenderPass = RenderPassType.NonFull,
-            LightOpacity = 1
+            LightOpacity = 1,
+            Hardness = 2.0f,
+            EffectiveToolTag = "core:axes",
+            MinToolTier = 0,
+            DropTable = [new BlockDropEntry(Stairs)]
         });
-        
+
         blocks.Register(Sapling, new BlockDefinition(
             Sapling,
             false,
@@ -361,9 +455,11 @@ public static class BaseBlocks
         {
             Shape = VoxelShape.Empty,
             RenderPass = RenderPassType.Cutout,
-            LightOpacity = 0
+            LightOpacity = 0,
+            Hardness = 0f,
+            DropTable = [new BlockDropEntry(Sapling)]
         });
-        
+
         static double GetWaterFillHeight(uint voxel)
         {
             int level = (int)((voxel >> 20) & 0x7);
@@ -400,9 +496,10 @@ public static class BaseBlocks
             RenderPass = RenderPassType.Liquid,
             LightOpacity = 2,
             Medium = MediumPhysics.Liquid,
-            MediumFillHeight = GetWaterFillHeight
+            MediumFillHeight = GetWaterFillHeight,
+            Hardness = -1f
         });
-        
+
         blocks.Register(WaterFlowing, new BlockDefinition(
             WaterFlowing,
             false,
@@ -422,11 +519,13 @@ public static class BaseBlocks
             RenderPass = RenderPassType.Liquid,
             LightOpacity = 2,
             Medium = MediumPhysics.Liquid,
-            MediumFillHeight = GetWaterFillHeight
+            MediumFillHeight = GetWaterFillHeight,
+            Hardness = -1f
         });
 
         // Register tags
         tags.Add("core:logs", Log);
+        tags.Add("core:planks", Planks);
         tags.Add("core:stone", Stone);
         tags.Add("core:stone", Cobblestone);
     }

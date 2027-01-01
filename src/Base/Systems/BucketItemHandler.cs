@@ -1,23 +1,81 @@
-using ToruVox.Core.Blocks;
+using ToruVox.Base.Items;
+using ToruVox.Core.Entities;
+using ToruVox.Core.Items;
 using ToruVox.Core.Math;
 using ToruVox.Core.Modding;
 using ToruVox.Core.World;
 
 namespace ToruVox.Base.Systems
 {
+    /// <summary>
+    /// Handles water pickup and placement logic for empty and filled buckets, updating player inventory slots when applicable.
+    /// </summary>
     public static class BucketItemHandler
     {
-        public static bool TryUseBucket(GameContentContext context, WorldInstance world, WorldBlockPos hitBlockPos, WorldBlockPos normal, bool isFilledBucket)
+        /// <summary>
+        /// Uses the bucket held in the player's active hotbar slot, swapping between empty and water buckets unless InfiniteResources is enabled.
+        /// </summary>
+        public static bool TryUseBucket(
+            GameContentContext context,
+            WorldInstance world,
+            PlayerEntity player,
+            WorldBlockPos hitBlockPos,
+            WorldBlockPos normal)
+        {
+            ItemStack held = player.HeldItem;
+            if (held.IsEmpty)
+                return false;
+
+            ItemDefinition heldDef = world.ItemRegistry.Get(held.RuntimeItemId);
+            bool isWaterBucket = heldDef.Id == BaseItems.BucketWater;
+            bool isEmptyBucket = heldDef.Id == BaseItems.BucketEmpty;
+
+            if (!isWaterBucket && !isEmptyBucket)
+                return false;
+
+            if (!TryUseBucket(context, world, hitBlockPos, normal, isFilledBucket: isWaterBucket))
+                return false;
+
+            if (!player.Abilities.InfiniteResources)
+            {
+                string replacementId = isWaterBucket ? BaseItems.BucketEmpty : BaseItems.BucketWater;
+                if (world.ItemRegistry.TryGet(replacementId, out ItemDefinition? replacementDef) && replacementDef != null)
+                {
+                    if (held.Count == 1)
+                    {
+                        player.Inventory.SetSlot(player.SelectedHotbarSlot, new ItemStack(replacementDef.RuntimeId, 1));
+                    }
+                    else
+                    {
+                        player.Inventory.SetSlot(player.SelectedHotbarSlot, held.WithCount(held.Count - 1));
+                        ItemStack remainder = player.Inventory.AddItem(new ItemStack(replacementDef.RuntimeId, 1), world.ItemRegistry);
+                        if (!remainder.IsEmpty)
+                        {
+                            // If inventory is completely full, leave remainder to be handled by caller or drop
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Places or collects a water source block in the world without modifying player inventory.
+        /// </summary>
+        public static bool TryUseBucket(
+            GameContentContext context,
+            WorldInstance world,
+            WorldBlockPos hitBlockPos,
+            WorldBlockPos normal,
+            bool isFilledBucket)
         {
             if (isFilledBucket)
             {
-                // Если ведро полное — ставим "base:water_source" в hitBlockPos.Offset(...)
-                // если там 0 или "base:water_flowing"
                 var targetPos = hitBlockPos.Offset((int)normal.X, (int)normal.Y, (int)normal.Z);
                 uint targetVoxel = world.GetVoxel(targetPos);
                 uint targetRuntimeId = Chunk3D.ExtractRuntimeId(targetVoxel);
-                
-                // Проверяем, что в целевой позиции либо воздух, либо текущая вода
+
                 if (targetRuntimeId == 0 || context.Blocks.GetRuntimeId("base:water_flowing") == targetRuntimeId)
                 {
                     uint newVoxel = context.Blocks.GetRuntimeId("base:water_source");
@@ -28,34 +86,28 @@ namespace ToruVox.Base.Systems
             }
             else
             {
-                // Если ведро пустое — проверяем, есть ли вода в hitBlockPos или в соседнем блоке
                 uint sourceVoxel = world.GetVoxel(hitBlockPos);
                 uint sourceRuntimeId = Chunk3D.ExtractRuntimeId(sourceVoxel);
-                
-                // Проверяем, является ли текущий блок источником воды
+
                 if (sourceRuntimeId == context.Blocks.GetRuntimeId("base:water_source"))
                 {
-                    // Заменяем его на воздух
                     world.SetVoxel(hitBlockPos, 0u);
                     context.NotifyBlockChanged(world, hitBlockPos, sourceVoxel, 0u);
                     return true;
                 }
-                
-                // Проверяем соседний блок (в направлении normal)
+
                 var neighborPos = hitBlockPos.Offset((int)normal.X, (int)normal.Y, (int)normal.Z);
                 uint neighborVoxel = world.GetVoxel(neighborPos);
                 uint neighborRuntimeId = Chunk3D.ExtractRuntimeId(neighborVoxel);
-                
-                // Проверяем, является ли соседний блок источником воды
+
                 if (neighborRuntimeId == context.Blocks.GetRuntimeId("base:water_source"))
                 {
-                    // Заменяем его на воздух
                     world.SetVoxel(neighborPos, 0u);
                     context.NotifyBlockChanged(world, neighborPos, neighborVoxel, 0u);
                     return true;
                 }
             }
-            
+
             return false;
         }
     }

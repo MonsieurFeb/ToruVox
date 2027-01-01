@@ -9,6 +9,7 @@ using ToruVox.Client.Render;
 using ToruVox.Client.UI;
 using ToruVox.Core.API;
 using ToruVox.Core.Blocks;
+using ToruVox.Core.Items;
 using ToruVox.Core.Math;
 using ToruVox.Core.Modding;
 using ToruVox.Core.Registries;
@@ -17,16 +18,21 @@ using ToruVox.Core.World;
 
 namespace ToruVox.Client;
 
-// Entry scene orchestrating mod loading, LocalGameSession, background meshing, and frame updates
+/// <summary>
+/// Entry scene orchestrating mod loading, LocalGameSession, background meshing, entity rendering, and UI screens.
+/// </summary>
 public partial class Main : Node3D
 {
     private LocalGameSession _session = null!;
     private CameraRelativeRoot _cameraRoot = null!;
     private BlockVisualRegistry _visualRegistry = null!;
     private ChunkRenderPool _renderPool = null!;
+    private EntityRenderer _entityRenderer = null!;
     private ClientWorldCache _worldCache = null!;
     private ClientPlayerController _player = null!;
-    private DebugHud _hud = null!;
+    private HudWidget _hud = null!;
+    private InventoryScreen _inventoryScreen = null!;
+    private ContainerScreen _containerScreen = null!;
     private SkyAndDayNightController? _skyController;
 
     private readonly ConcurrentQueue<(ChunkCoord3D Coord, ChunkMeshBuffers Buffers, ChunkMeshBuffers? NonFullBuffers, ChunkMeshBuffers? WaterBuffers)> _readyMeshes = new();
@@ -55,6 +61,8 @@ public partial class Main : Node3D
         AddChild(new WorldEnvironment { Environment = env });
 
         var blockRegistry = new Registry<BlockDefinition>();
+        var itemRegistry = new Registry<ItemDefinition>();
+        var recipes = new List<RecipeDefinition>();
         var tagRegistry = new TagRegistry();
         var generators = new List<object>();
         CoreBlocks.Register(blockRegistry);
@@ -67,7 +75,7 @@ public partial class Main : Node3D
 
         GD.Print($"[ToruVox] Loading mods from: {modsDir} (exists: {Directory.Exists(modsDir)})");
 
-        var contentContext = new GameContentContext(blockRegistry, tagRegistry, generators);
+        var contentContext = new GameContentContext(blockRegistry, itemRegistry, recipes, tagRegistry, generators);
         var modules = ModuleLoader.LoadAll(modsDir);
         GD.Print($"[ToruVox] Loaded modules count: {modules.Count}");
 
@@ -83,20 +91,31 @@ public partial class Main : Node3D
             throw new InvalidOperationException($"No IWorldGenerator registered! Checked modsDir: {modsDir}");
 
         var generator = (IWorldGenerator)generators[0];
-        _session = new LocalGameSession(1337, blockRegistry, generator);
+        _session = new LocalGameSession(1337, blockRegistry, itemRegistry, recipes, tagRegistry, generator);
 
-        // Привязываем делегат и подписываемся на события ПОСЛЕ создания _session
+        // Bind session delegates and events to GameContentContext after session creation
         contentContext.ScheduleBlockTick = _session.ScheduleBlockTick;
+        contentContext.SpawnThrownItem = (stack, pos, vx, vy, vz, delay) =>
+            _session.Entities.SpawnThrownItem(stack, pos, vx, vy, vz, delay);
+        _session.Entities.OnMergeToPouch = contentContext.MergeDroppedItemsToPouch;
+        contentContext.NotifyPlayerDied = _session.NotifyPlayerDied;
+        contentContext.NotifyPlayerStateChanged = _session.NotifyPlayerStateChanged;
+        contentContext.NotifyPlayerInventoryChanged = () => _session.InventoryHandler.NotifyInventoryUpdated(_session.LocalPlayer);
+
         _session.OnBlockChanged += contentContext.NotifyBlockChanged;
         _session.OnScheduledBlockTick += contentContext.NotifyScheduledTick;
+        _session.OnPlayerBreakBlock += contentContext.NotifyPlayerBreakBlock;
+        _session.OnBlockInteract += contentContext.NotifyPlayerInteractBlock;
+        _session.OnPlayerTick += contentContext.NotifyPlayerTick;
         contentContext.OnBlockChanged += (_, pos, oldV, newV) => _session.NotifyExternalBlockChanged(pos, oldV, newV);
 
         _session.Start();
 
-        var atlas = TextureAtlasGenerator.Generate(blockRegistry);
+        var atlas = TextureAtlasGenerator.Generate(blockRegistry, itemRegistry);
         _visualRegistry = new BlockVisualRegistry(blockRegistry, atlas.TextureKeyToSlot);
         _cameraRoot = new CameraRelativeRoot();
         _renderPool = new ChunkRenderPool(GetWorld3D().Scenario, atlas.AtlasTexture);
+        _entityRenderer = new EntityRenderer(GetWorld3D().Scenario, atlas.AtlasTexture, atlas.TextureKeyToSlot);
         _worldCache = new ClientWorldCache();
 
         _skyController = new SkyAndDayNightController();
@@ -116,12 +135,55 @@ public partial class Main : Node3D
 
         _player = new ClientPlayerController();
         AddChild(_player);
-        _player.Initialize(_session, _worldCache, blockRegistry, _session.LocalPlayer.Position);
+        _player.Initialize(_session, _worldCache, blockRegistry, itemRegistry, tagRegistry, _session.LocalPlayer.Position);
 
-        _hud = new DebugHud();
+        _hud = new HudWidget();
         AddChild(_hud);
-        _hud.SetSelectedBlock(_player.SelectedBlockId);
-        _player.OnSelectedBlockChanged += _hud.SetSelectedBlock;
+        _hud.Initialize(_session, itemRegistry, atlas.AtlasTexture, atlas.TextureKeyToSlot);
+
+        _inventoryScreen = new InventoryScreen();
+        AddChild(_inventoryScreen);
+        _inventoryScreen.Initialize(_session, itemRegistry, recipes, tagRegistry, atlas.AtlasTexture, atlas.TextureKeyToSlot);
+
+        _containerScreen = new ContainerScreen();
+        AddChild(_containerScreen);
+        _containerScreen.Initialize(_session, itemRegistry, recipes, tagRegistry, atlas.AtlasTexture, atlas.TextureKeyToSlot);
+
+        _inventoryScreen.OnClosed += SyncUiCaptureState;
+        _containerScreen.OnClosed += SyncUiCaptureState;
+
+        _player.OnInventoryToggleRequested += () =>
+        {
+            if (_containerScreen.IsOpen)
+            {
+                _containerScreen.Close();
+                SyncUiCaptureState();
+                return;
+            }
+
+            if (_inventoryScreen.IsOpen)
+                _inventoryScreen.Close();
+            else
+                _inventoryScreen.Open(_player.IsCreative);
+
+            SyncUiCaptureState();
+        };
+
+        _player.OnCloseAnyScreenRequested += () =>
+        {
+            if (_containerScreen.IsOpen)
+                _containerScreen.Close();
+            if (_inventoryScreen.IsOpen)
+                _inventoryScreen.Close();
+
+            SyncUiCaptureState();
+        };
+    }
+
+    private void SyncUiCaptureState()
+    {
+        bool anyOpen = _inventoryScreen.IsOpen || _containerScreen.IsOpen;
+        _player.SetUiOpen(anyOpen);
     }
 
     public override void _Process(double delta)
@@ -141,9 +203,54 @@ public partial class Main : Node3D
             {
                 _player.ApplyServerCorrection(correction);
             }
+            else if (ev is PlayerStateEvent stateEv)
+            {
+                _player.ApplyServerState(stateEv);
+            }
             else if (ev is BlockChangedEvent blockEv)
             {
                 _worldCache.SetBlockLocal(blockEv.Pos, blockEv.NewVoxel);
+            }
+            else if (ev is InventoryUpdatedEvent invEv)
+            {
+                _player.UpdateInventory(invEv.Slots, invEv.SelectedHotbarSlot);
+                _hud.UpdateHotbar(invEv.Slots, invEv.SelectedHotbarSlot);
+                _inventoryScreen.UpdateInventory(invEv.Slots, invEv.CursorStack);
+                _containerScreen.UpdatePlayerInventory(invEv.Slots, invEv.CursorStack);
+            }
+            else if (ev is OpenContainerEvent openEv)
+            {
+                if (_inventoryScreen.IsOpen)
+                    _inventoryScreen.Close();
+
+                _containerScreen.Open(openEv);
+                SyncUiCaptureState();
+            }
+            else if (ev is ContainerUpdatedEvent updEv)
+            {
+                _containerScreen.UpdateContainer(updEv);
+            }
+            else if (ev is EntitySpawnedEvent spawnEv)
+            {
+                _entityRenderer.SpawnOrUpdate(spawnEv.EntityId, spawnEv.EntityType, spawnEv.Position, spawnEv.Stack);
+            }
+            else if (ev is EntityMovedEvent moveEv)
+            {
+                _entityRenderer.UpdatePosition(moveEv.EntityId, moveEv.Position);
+            }
+            else if (ev is EntityRemovedEvent remEv)
+            {
+                _entityRenderer.RemoveEntity(remEv.EntityId);
+            }
+            else if (ev is PlayerDiedEvent diedEv)
+            {
+                if (_containerScreen.IsOpen)
+                    _containerScreen.Close();
+                if (_inventoryScreen.IsOpen)
+                    _inventoryScreen.Close();
+
+                SyncUiCaptureState();
+                _hud.ShowDeathScreen();
             }
         }
 
@@ -176,6 +283,7 @@ public partial class Main : Node3D
 
         _cameraRoot.UpdateCameraPosition(_player.EyePosition);
         _renderPool.UpdateAllChunkTransforms(_cameraRoot);
+        _entityRenderer.UpdateAllTransforms(_cameraRoot, (float)delta);
 
         int meshCount = 0;
         while (meshCount++ < 4 && _readyMeshes.TryDequeue(out var ready))
@@ -189,12 +297,23 @@ public partial class Main : Node3D
             _session.AdvanceTime(100);
         }
 
-        _hud.UpdateTelemetry(_player.WorldPosition, _player.Yaw, _player.Pitch, _player.CurrentHit, (int)Engine.GetFramesPerSecond(), _player.IsFlying);
+        _hud.UpdateTelemetry(
+            _player.WorldPosition,
+            _player.Yaw,
+            _player.Pitch,
+            _player.CurrentHit,
+            (int)Engine.GetFramesPerSecond(),
+            _player.IsFlying,
+            _player.IsCreative,
+            _player.MiningProgress,
+            _player.Health,
+            _player.MaxHealth);
     }
 
     public override void _ExitTree()
     {
         _session?.Dispose();
         _renderPool?.Dispose();
+        _entityRenderer?.Dispose();
     }
 }

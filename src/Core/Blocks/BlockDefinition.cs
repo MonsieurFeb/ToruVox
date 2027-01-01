@@ -2,7 +2,18 @@ using System;
 
 namespace ToruVox.Core.Blocks
 {
-    // Immutable block metadata: ID, solidity, opacity, and 6-face texture keys
+    /// <summary>
+    /// Defines an item drop entry with quantity range and drop probability.
+    /// </summary>
+    public readonly record struct BlockDropEntry(
+        string ItemId,
+        int MinCount = 1,
+        int MaxCount = 1,
+        float Chance = 1.0f);
+
+    /// <summary>
+    /// Immutable block metadata: ID, solidity, opacity, 6-face texture keys, and mining progression properties.
+    /// </summary>
     public sealed class BlockDefinition
     {
         public string Id { get; init; } = string.Empty;
@@ -20,6 +31,12 @@ namespace ToruVox.Core.Blocks
         public Func<uint, VoxelShape>? DynamicShape { get; init; } = null;
         public Func<uint, double>? MediumFillHeight { get; init; } = null;
 
+        // Mining and tool progression properties
+        public float Hardness { get; init; } = 1.0f; // Base break time in seconds; < 0 = unbreakable
+        public string? EffectiveToolTag { get; init; } = null; // e.g., "core:pickaxes"
+        public int MinToolTier { get; init; } = 0; // Minimum tool tier required to drop items (0 = hand)
+        public BlockDropEntry[] DropTable { get; init; } = Array.Empty<BlockDropEntry>();
+
         public BlockDefinition()
         {
         }
@@ -30,20 +47,11 @@ namespace ToruVox.Core.Blocks
             IsSolid = isSolid;
             IsOpaque = isOpaque;
             TextureKeys = textureKeys;
-            // Если блок не твёрдый, но форма не задана явно - используем пустую форму
             if (!isSolid && Shape == VoxelShape.FullCube)
             {
                 Shape = VoxelShape.Empty;
             }
-            // Установка LightOpacity по умолчанию
-            if (IsOpaque)
-            {
-                LightOpacity = 15;
-            }
-            else
-            {
-                LightOpacity = 1; // или 0, если нужен полный прозрачный светопропуск
-            }
+            LightOpacity = IsOpaque ? (byte)15 : (byte)1;
         }
     }
 }

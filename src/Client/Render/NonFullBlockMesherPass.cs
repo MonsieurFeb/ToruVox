@@ -211,7 +211,7 @@ namespace ToruVox.Client.Render
             uvs.Add(uv2);
             uvs.Add(uv3);
 
-            Color color = new Color(texId / 63.0f, sky, block, faceShade);
+            Color color = new Color(texId / 255.0f, sky, block, faceShade);
             colors.Add(color);
             colors.Add(color);
             colors.Add(color);

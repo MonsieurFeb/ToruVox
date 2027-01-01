@@ -5,6 +5,9 @@ namespace ToruVox.Client.Render;
 
 public readonly record struct VertexLight(float Sky, float Block, float Ao);
 
+/// <summary>
+/// Packs and unpacks greedy-meshed quad vertices, face indices, 8-bit atlas texture slots, and vertex lighting.
+/// </summary>
 public static class GreedyQuadPacker
 {
     public static void AppendQuad(
@@ -43,7 +46,7 @@ public static class GreedyQuadPacker
         quadLights[bV + 2] = vertexLights[2];
         quadLights[bV + 3] = vertexLights[3];
 
-        // Переворот диагонали квада для устранения артефактов интерполяции Vertex AO
+        // Flip quad diagonal to eliminate Vertex AO interpolation artifacts
         bool flipDiag = (vertexLights[0].Ao + vertexLights[2].Ao) < (vertexLights[1].Ao + vertexLights[3].Ao);
 
         int bI = quadIndex * 6;
@@ -87,28 +90,28 @@ public static class GreedyQuadPacker
         {
             uint p = packed[i];
             int x = (int)(p & 31);
-            int y = (int)((p >> 5) & 63);
-            int z = (int)((p >> 11) & 31);
-            int fIdx = (int)((p >> 16) & 7);
-            int texId = (int)((p >> 19) & 63);
-            int uvX = (int)((p >> 25) & 7);
-            int uvY = (int)((p >> 28) & 7);
+            int y = (int)((p >> 5) & 31);
+            int z = (int)((p >> 10) & 31);
+            int fIdx = (int)((p >> 15) & 7);
+            int texId = (int)((p >> 18) & 255);
+            int uvX = (int)((p >> 26) & 7);
+            int uvY = (int)((p >> 29) & 7);
 
             vertices[i] = new Vector3(x, y, z);
             uvs[i] = new Vector2(uvX, uvY);
 
             float faceShade = fIdx switch
             {
-                2 => 1.00f, // +Y (верх)
-                3 => 0.52f, // -Y (низ)
+                2 => 1.00f, // +Y (top)
+                3 => 0.52f, // -Y (bottom)
                 4 => 0.90f, // +Z
                 5 => 0.76f, // -Z
                 _ => 0.84f  // +/-X
             };
 
             var light = quadLights[i];
-            // R = texId, G = SkyLight (0..1), B = BlockLight (0..1), A = AO * направленное затемнение грани
-            colors[i] = new Color(texId / 63.0f, light.Sky, light.Block, light.Ao * faceShade);
+            // R = texId (0..255), G = SkyLight (0..1), B = BlockLight (0..1), A = AO * faceShade
+            colors[i] = new Color(texId / 255.0f, light.Sky, light.Block, light.Ao * faceShade);
         }
 
         return new ChunkMeshBuffers
@@ -122,8 +125,9 @@ public static class GreedyQuadPacker
 
     private static uint PackVertex(int x, int y, int z, int fIdx, int texId, int uvU, int uvV)
     {
-        int xyz = (x & 31) | ((y & 63) << 5) | ((z & 31) << 11);
-        int meta = (fIdx & 7) | ((texId & 63) << 3) | ((uvU & 7) << 9) | ((uvV & 7) << 12);
-        return (uint)(xyz | (meta << 16));
+        // Bits: [0..4]=x (5), [5..9]=y (5), [10..14]=z (5), [15..17]=fIdx (3), [18..25]=texId (8), [26..28]=uvU (3), [29..31]=uvV (3)
+        uint xyz = (uint)((x & 31) | ((y & 31) << 5) | ((z & 31) << 10));
+        uint meta = (uint)((fIdx & 7) | ((texId & 255) << 3) | ((uvU & 7) << 11) | ((uvV & 7) << 14));
+        return xyz | (meta << 15);
     }
 }

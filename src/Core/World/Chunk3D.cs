@@ -1,19 +1,23 @@
 using System;
-using System.Buffers;
+using System.Collections.Generic;
+using ToruVox.Core.Containers;
 using ToruVox.Core.Math;
 
 namespace ToruVox.Core.World
 {
-    // 16x16x16 cubic voxel storage using bit-packed uint (RuntimeId + metadata)
+    /// <summary>
+    /// 16x16x16 cubic voxel storage using bit-packed uint (RuntimeId + metadata) and attached BlockEntities.
+    /// </summary>
     public sealed class Chunk3D
     {
         public const int Size = 16;
         public const int Volume = 4096;
-        public const uint RuntimeIdMask = 0xFFFFF; // Младшие 20 бит — RuntimeId, старшие 12 бит — метаданные
+        public const uint RuntimeIdMask = 0xFFFFF; // Lower 20 bits = RuntimeId, upper 12 bits = metadata
 
         public ChunkCoord3D Coord { get; }
         public uint[] Blocks { get; } = new uint[Volume];
         public byte[] LightMap { get; }
+        public Dictionary<int, BlockEntity> BlockEntities { get; } = new();
         public bool IsDirty { get; set; } = true;
 
         public Chunk3D(ChunkCoord3D coord)
@@ -73,6 +77,24 @@ namespace ToruVox.Core.World
         {
             int idx = GetIndex(lx, ly, lz);
             LightMap[idx] = (byte)((LightMap[idx] & 0xF0) | blockLight);
+        }
+
+        public BlockEntity? GetBlockEntity(int lx, int ly, int lz)
+        {
+            int idx = GetIndex(lx, ly, lz);
+            return BlockEntities.TryGetValue(idx, out BlockEntity? entity) ? entity : null;
+        }
+
+        public void SetBlockEntity(int lx, int ly, int lz, BlockEntity entity)
+        {
+            int idx = GetIndex(lx, ly, lz);
+            BlockEntities[idx] = entity;
+        }
+
+        public bool RemoveBlockEntity(int lx, int ly, int lz, out BlockEntity? removed)
+        {
+            int idx = GetIndex(lx, ly, lz);
+            return BlockEntities.Remove(idx, out removed);
         }
 
         public static uint ExtractRuntimeId(uint voxel) => voxel & RuntimeIdMask;

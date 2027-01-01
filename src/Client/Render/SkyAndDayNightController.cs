@@ -43,8 +43,8 @@ namespace ToruVox.Client.Render
             _skyMaterial = new ProceduralSkyMaterial
             {
                 SunAngleMax = 0.0f, // убираем размытый блик, рисуем свой воксельный квадрат солнца
-                SkyCurve = 0.18f,
-                GroundCurve = 0.18f
+                SkyCurve = 0.12f,
+                GroundCurve = 0.04f
             };
             _worldEnv.Environment.Sky.SkyMaterial = _skyMaterial;
 
@@ -82,10 +82,10 @@ namespace ToruVox.Client.Render
                 _sunQuad.Visible = skyLightMultiplier > 0.08f;
             }
 
-            // Единый цвет горизонта для неба, нижней полусферы и тумана чанков
-            Color topColor = new Color(0.01f, 0.015f, 0.04f).Lerp(new Color(0.22f, 0.48f, 0.88f), skyLightMultiplier);
+            // Единый цвет горизонта и нижней полусферы, чтобы дальние холмы сливались с фоном без силуэтов
+            Color topColor = new Color(0.01f, 0.015f, 0.04f).Lerp(new Color(0.24f, 0.50f, 0.88f), skyLightMultiplier);
             Color horizonColor = new Color(0.02f, 0.025f, 0.05f).Lerp(new Color(0.58f, 0.78f, 0.92f), skyLightMultiplier);
-            Color bottomColor = new Color(0.01f, 0.012f, 0.025f).Lerp(new Color(0.28f, 0.42f, 0.56f), skyLightMultiplier);
+            Color bottomColor = new Color(0.018f, 0.022f, 0.045f).Lerp(new Color(0.54f, 0.74f, 0.89f), skyLightMultiplier);
 
             if (_skyMaterial != null)
             {
@@ -95,7 +95,7 @@ namespace ToruVox.Client.Render
                 _skyMaterial.GroundBottomColor = bottomColor;
             }
 
-            // Синхронизируем цвет тумана чанков с цветом горизонта (в sRGB/linear через shader uniform)
+            // Синхронизируем цвет тумана чанков с цветом горизонта (в linear для unshaded шейдера)
             _renderPool?.SetFogColor(horizonColor.SrgbToLinear());
         }
     }

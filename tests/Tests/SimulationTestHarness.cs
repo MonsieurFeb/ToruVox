@@ -5,6 +5,8 @@ using ToruVox.Base;
 using ToruVox.Base.Blocks;
 using ToruVox.Core.API;
 using ToruVox.Core.Blocks;
+using ToruVox.Core.Entities;
+using ToruVox.Core.Items;
 using ToruVox.Core.Math;
 using ToruVox.Core.Modding;
 using ToruVox.Core.Physics;
@@ -44,6 +46,8 @@ namespace ToruVox.Tests.Harness
     public sealed class SimulationTestHarness : IDisposable
     {
         public Registry<BlockDefinition> Blocks { get; } = new();
+        public Registry<ItemDefinition> Items { get; } = new();
+        public List<RecipeDefinition> Recipes { get; } = new();
         public TagRegistry Tags { get; } = new();
         public GameContentContext ContentContext { get; }
         public LocalGameSession Session { get; }
@@ -52,22 +56,37 @@ namespace ToruVox.Tests.Harness
         public SimulationTestHarness(long surfaceY = 27)
         {
             CoreBlocks.Register(Blocks);
-            ContentContext = new GameContentContext(Blocks, Tags, new List<object>());
+            ContentContext = new GameContentContext(Blocks, Items, Recipes, Tags, new List<object>());
 
             var baseModule = new BaseModule();
             baseModule.RegisterContent(ContentContext);
             baseModule.PostInit(ContentContext);
 
             var generator = new FlatTestGenerator { SurfaceY = surfaceY };
-            Session = new LocalGameSession(seed: 42, Blocks, generator);
+            Session = new LocalGameSession(seed: 42, Blocks, Items, Recipes, Tags, generator);
 
-            // Связываем события сессии с системами BaseModule (физика песка, воды и т.д.)
+            // Bind block & tick events between session and BaseModule systems
             Session.OnBlockChanged += (w, pos, oldV, newV) => ContentContext.NotifyBlockChanged(w, pos, oldV, newV);
             Session.OnScheduledBlockTick += (w, pos) => ContentContext.NotifyScheduledTick(w, pos);
             ContentContext.OnBlockChanged += (_, pos, oldV, newV) => Session.NotifyExternalBlockChanged(pos, oldV, newV);
-            Session.LocalPlayer.Position = new WorldEntityPos(0.5, surfaceY + 1, 0.5);
             ContentContext.ScheduleBlockTick = Session.ScheduleBlockTick;
 
+            // Bind Stage 3 survival, mining, drop, pouch, and interaction hooks
+            ContentContext.SpawnThrownItem = (stack, pos, vx, vy, vz, delay) =>
+                Session.Entities.SpawnThrownItem(stack, pos, vx, vy, vz, delay);
+            Session.Entities.OnMergeToPouch = ContentContext.MergeDroppedItemsToPouch;
+            ContentContext.NotifyPlayerDied = Session.NotifyPlayerDied;
+            ContentContext.NotifyPlayerStateChanged = Session.NotifyPlayerStateChanged;
+            ContentContext.NotifyPlayerInventoryChanged = () =>
+                Session.InventoryHandler.NotifyInventoryUpdated(Session.LocalPlayer);
+
+            Session.OnPlayerBreakBlock += (w, p, pos, oldV) => ContentContext.NotifyPlayerBreakBlock(w, p, pos, oldV);
+            Session.OnBlockInteract += (w, p, pos, normal) => ContentContext.NotifyPlayerInteractBlock(w, p, pos, normal);
+            Session.OnPlayerTick += (w, p, dt) => ContentContext.NotifyPlayerTick(w, p, dt);
+
+            // Default to Creative abilities so legacy block placement/water tests work out of the box
+            Session.LocalPlayer.Abilities = PlayerAbilities.Creative();
+            Session.LocalPlayer.Position = new WorldEntityPos(0.5, surfaceY + 1, 0.5);
         }
 
         public uint GetRuntimeId(string blockId) => Blocks.GetRuntimeId(blockId);

@@ -1,26 +1,35 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using ToruVox.Core.Math;
 using ToruVox.Core.Blocks;
+using ToruVox.Core.Containers;
+using ToruVox.Core.Items;
+using ToruVox.Core.Math;
 using ToruVox.Core.Registries;
 
 namespace ToruVox.Core.World
 {
-    // Thread-safe container of loaded columns and cubic chunks with voxel read/write
+    /// <summary>
+    /// Thread-safe container of loaded columns, cubic chunks, block entities, and world rules.
+    /// </summary>
     public sealed class WorldInstance : IBlockAccessor
     {
         public int Seed { get; }
         public Registry<BlockDefinition> BlockRegistry { get; }
+        public Registry<ItemDefinition> ItemRegistry { get; }
+        public WorldRules Rules { get; } = new WorldRules();
         public WorldTime Time { get; } = new WorldTime();
 
         private readonly Dictionary<ChunkCoord3D, Chunk3D> _chunks;
         private readonly Dictionary<(int Cx, int Cz), ChunkColumn> _columns;
 
-        public WorldInstance(int seed, Registry<BlockDefinition> blockRegistry)
+        public WorldInstance(
+            int seed,
+            Registry<BlockDefinition> blockRegistry,
+            Registry<ItemDefinition> itemRegistry)
         {
             Seed = seed;
             BlockRegistry = blockRegistry;
+            ItemRegistry = itemRegistry;
             _chunks = new Dictionary<ChunkCoord3D, Chunk3D>();
             _columns = new Dictionary<(int Cx, int Cz), ChunkColumn>();
         }
@@ -47,10 +56,22 @@ namespace ToruVox.Core.World
 
         public bool RemoveChunk(ChunkCoord3D coord)
         {
-            return _chunks.Remove(coord);
+            if (_chunks.Remove(coord, out Chunk3D? removedChunk))
+            {
+                foreach (BlockEntity entity in removedChunk.BlockEntities.Values)
+                {
+                    entity.OnRemoved(this);
+                }
+                removedChunk.BlockEntities.Clear();
+                return true;
+            }
+
+            return false;
         }
 
         public IEnumerable<ChunkCoord3D> LoadedChunkCoords => _chunks.Keys;
+
+        public IEnumerable<Chunk3D> LoadedChunks => _chunks.Values;
 
         public uint GetVoxel(WorldBlockPos pos)
         {
@@ -71,9 +92,58 @@ namespace ToruVox.Core.World
                 return false;
             }
 
+            uint previousVoxel = chunk.GetVoxel(pos.LocalX, pos.LocalY, pos.LocalZ);
             chunk.SetVoxel(pos.LocalX, pos.LocalY, pos.LocalZ, voxel);
             chunk.IsDirty = true;
+
+            // Remove attached BlockEntity if the block type changed
+            if (Chunk3D.ExtractRuntimeId(previousVoxel) != Chunk3D.ExtractRuntimeId(voxel))
+            {
+                RemoveBlockEntity(pos);
+            }
+
             return true;
+        }
+
+        public BlockEntity? GetBlockEntity(WorldBlockPos pos)
+        {
+            if (!_chunks.TryGetValue(pos.ChunkCoord, out Chunk3D? chunk))
+            {
+                return null;
+            }
+
+            return chunk.GetBlockEntity(pos.LocalX, pos.LocalY, pos.LocalZ);
+        }
+
+        public void SetBlockEntity(WorldBlockPos pos, BlockEntity entity)
+        {
+            if (!_chunks.TryGetValue(pos.ChunkCoord, out Chunk3D? chunk))
+            {
+                return;
+            }
+
+            if (chunk.RemoveBlockEntity(pos.LocalX, pos.LocalY, pos.LocalZ, out BlockEntity? existing))
+            {
+                existing?.OnRemoved(this);
+            }
+
+            chunk.SetBlockEntity(pos.LocalX, pos.LocalY, pos.LocalZ, entity);
+        }
+
+        public bool RemoveBlockEntity(WorldBlockPos pos)
+        {
+            if (!_chunks.TryGetValue(pos.ChunkCoord, out Chunk3D? chunk))
+            {
+                return false;
+            }
+
+            if (chunk.RemoveBlockEntity(pos.LocalX, pos.LocalY, pos.LocalZ, out BlockEntity? removed))
+            {
+                removed?.OnRemoved(this);
+                return true;
+            }
+
+            return false;
         }
 
         public byte GetRawLight(WorldBlockPos pos)
@@ -81,7 +151,7 @@ namespace ToruVox.Core.World
             var chunkCoord = pos.ChunkCoord;
             if (!_chunks.TryGetValue(chunkCoord, out var chunk))
             {
-                return 0; // Пустой чанк
+                return 0;
             }
 
             return chunk.GetRawLight(pos.LocalX, pos.LocalY, pos.LocalZ);
@@ -92,7 +162,7 @@ namespace ToruVox.Core.World
             var chunkCoord = pos.ChunkCoord;
             if (!_chunks.TryGetValue(chunkCoord, out var chunk))
             {
-                return 15; // Максимальный уровень небесного света
+                return 15;
             }
 
             return chunk.GetSkyLight(pos.LocalX, pos.LocalY, pos.LocalZ);
@@ -103,7 +173,7 @@ namespace ToruVox.Core.World
             var chunkCoord = pos.ChunkCoord;
             if (!_chunks.TryGetValue(chunkCoord, out var chunk))
             {
-                return 0; // Пустой чанк
+                return 0;
             }
 
             return chunk.GetBlockLight(pos.LocalX, pos.LocalY, pos.LocalZ);
@@ -164,19 +234,15 @@ namespace ToruVox.Core.World
                         var targetCoord = new ChunkCoord3D(coord.Cx + dx, coord.Cy + dy, coord.Cz + dz);
                         if (!_chunks.TryGetValue(targetCoord, out var targetChunk))
                         {
-                            // Если соседний чанк не загружен, заполняем граничные воксели значениями по умолчанию
-                            // SkyLight = 15, BlockLight = 0 (rawLight = 0xF0)
                             byte defaultRawLight = 0xF0;
-                            
+
                             for (int px = pxStart; px <= pxEnd; px++)
                             {
-                                int lx = px + lxOffset;
                                 for (int py = pyStart; py <= pyEnd; py++)
                                 {
-                                    int ly = py + lyOffset;
                                     for (int pz = pzStart; pz <= pzEnd; pz++)
                                     {
-                                        snapshot.SetVoxel(px, py, pz, targetChunk?.GetVoxel(lx, ly, pz + lzOffset) ?? 0);
+                                        snapshot.SetVoxel(px, py, pz, 0);
                                         snapshot.SetRawLight(px, py, pz, defaultRawLight);
                                     }
                                 }

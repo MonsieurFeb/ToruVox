@@ -23,88 +23,98 @@ namespace ToruVox.Client.Render
         public ChunkRenderPool(Rid worldScenarioRid, ImageTexture atlasTexture)
         {
             _scenarioRid = worldScenarioRid;
-    
-            // Создаем материал для непрозрачных блоков
+
+            // Создаем материал для непрозрачных блоков (uFogNear=44, uFogFar=64 под HorizontalRadius=5)
             Shader opaqueShader = new Shader();
             opaqueShader.Code = @"
     shader_type spatial;
     render_mode unshaded, cull_back;
     uniform sampler2D uAtlas : filter_nearest, repeat_disable;
+    uniform vec2 uAtlasGrid = vec2(10.0, 10.0);
     uniform vec3 uFogColor = vec3(0.58, 0.78, 0.92);
-    uniform float uFogNear = 28.0;
-    uniform float uFogFar = 54.0;
+    uniform float uFogNear = 44.0;
+    uniform float uFogFar = 64.0;
     uniform float sky_light_multiplier : hint_range(0.0, 1.0) = 1.0;
     varying vec2 vLocalUV;
     varying float vTexId;
     varying float vFogDepth;
     void vertex() {
-        vTexId = COLOR.r * 63.0;
+        vTexId = COLOR.r * 255.0;
         vLocalUV = UV;
-        vFogDepth = -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z;
+        vec3 viewPos = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+        vFogDepth = length(viewPos);
     }
     void fragment() {
         vec2 t = fract(vLocalUV);
         if (vLocalUV.x > 0.0 && t.x < 0.001) t.x = 0.999;
         if (vLocalUV.y > 0.0 && t.y < 0.001) t.y = 0.999;
-        float id = floor(vTexId + 0.999);
-        vec2 uv = (vec2(mod(id, 7.0), floor(id / 7.0)) + clamp(t, 0.035, 0.965)) / vec2(7.0, 8.0);
+        float id = floor(vTexId + 0.5);
+        vec2 uv = (vec2(mod(id, uAtlasGrid.x), floor(id / uAtlasGrid.x)) + clamp(t, 0.035, 0.965)) / uAtlasGrid;
         vec4 texel = texture(uAtlas, uv);
         if (texel.a < 0.5) discard;
-    
+
         float sky = COLOR.g * sky_light_multiplier;
         float block = COLOR.b;
         float light_level = max(sky, block);
         light_level = max(light_level, 0.04);
         vec3 final_color = texel.rgb * (vec3(1.0, 0.92, 0.78) * block * 0.25 + 0.75) * light_level;
         final_color *= COLOR.a;
-    
-        ALBEDO = mix(final_color, uFogColor, smoothstep(uFogNear, uFogFar, vFogDepth));
+
+        float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
+        fogFactor = fogFactor * fogFactor * (3.0 - 2.0 * fogFactor);
+        ALBEDO = mix(final_color, uFogColor, fogFactor);
     }
     ";
             _opaqueMaterial = new ShaderMaterial();
             _opaqueMaterial.Shader = opaqueShader;
             _opaqueMaterial.SetShaderParameter("uAtlas", atlasTexture);
-            
+            _opaqueMaterial.SetShaderParameter("uAtlasGrid", new Vector2(TextureAtlasGenerator.Columns, TextureAtlasGenerator.Rows));
+
             // Создаем материал для воды
             Shader waterShader = new Shader();
             waterShader.Code = @"
     shader_type spatial;
     render_mode blend_mix, depth_draw_always, cull_back;
     uniform sampler2D uAtlas : filter_nearest, repeat_disable;
+    uniform vec2 uAtlasGrid = vec2(10.0, 10.0);
     uniform vec3 uFogColor = vec3(0.58, 0.78, 0.92);
-    uniform float uFogNear = 28.0;
-    uniform float uFogFar = 54.0;
+    uniform float uFogNear = 44.0;
+    uniform float uFogFar = 64.0;
     uniform float sky_light_multiplier : hint_range(0.0, 1.0) = 1.0;
     varying vec2 vLocalUV;
     varying float vTexId;
     varying float vFogDepth;
     void vertex() {
-        vTexId = COLOR.r * 63.0;
+        vTexId = COLOR.r * 255.0;
         vLocalUV = UV;
-        vFogDepth = -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z;
+        vec3 viewPos = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+        vFogDepth = length(viewPos);
     }
     void fragment() {
         vec2 t = fract(vLocalUV);
         if (vLocalUV.x > 0.0 && t.x < 0.001) t.x = 0.999;
         if (vLocalUV.y > 0.0 && t.y < 0.001) t.y = 0.999;
-        float id = floor(vTexId + 0.999);
-        vec2 uv = (vec2(mod(id, 7.0), floor(id / 7.0)) + clamp(t, 0.035, 0.965)) / vec2(7.0, 8.0);
+        float id = floor(vTexId + 0.5);
+        vec2 uv = (vec2(mod(id, uAtlasGrid.x), floor(id / uAtlasGrid.x)) + clamp(t, 0.035, 0.965)) / uAtlasGrid;
         vec4 texel = texture(uAtlas, uv);
-    
+
         float sky = COLOR.g * sky_light_multiplier;
         float block = COLOR.b;
         float light_level = max(sky, block);
         light_level = max(light_level, 0.04);
         vec3 final_color = texel.rgb * (vec3(1.0, 0.92, 0.78) * block * 0.25 + 0.75) * light_level;
         final_color *= COLOR.a;
-    
-        ALBEDO = mix(final_color, uFogColor, smoothstep(uFogNear, uFogFar, vFogDepth));
+
+        float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
+        fogFactor = fogFactor * fogFactor * (3.0 - 2.0 * fogFactor);
+        ALBEDO = mix(final_color, uFogColor, fogFactor);
         ALPHA = clamp(texel.a * 0.78, 0.2, 0.9);
     }
     ";
             _waterMaterial = new ShaderMaterial();
             _waterMaterial.Shader = waterShader;
             _waterMaterial.SetShaderParameter("uAtlas", atlasTexture);
+            _waterMaterial.SetShaderParameter("uAtlasGrid", new Vector2(TextureAtlasGenerator.Columns, TextureAtlasGenerator.Rows));
         }
 
         public void ApplyChunkMesh(ChunkCoord3D coord, ChunkMeshBuffers buffers, CameraRelativeRoot cameraRoot)
@@ -116,12 +126,11 @@ namespace ToruVox.Client.Render
         {
             ApplyChunkMesh(coord, opaqueBuffers, nonFullBuffers, null, cameraRoot);
         }
-        
+
         public void ApplyChunkMesh(ChunkCoord3D coord, ChunkMeshBuffers opaqueBuffers, ChunkMeshBuffers? nonFullBuffers, ChunkMeshBuffers? waterBuffers, CameraRelativeRoot cameraRoot)
         {
             ReleaseChunk(coord);
 
-            // Обрабатываем опак-буферы (если есть)
             if (opaqueBuffers != null && !opaqueBuffers.IsEmpty)
             {
                 PoolEntry entry = _pool.Count > 0 ? _pool.Pop() : new PoolEntry();
@@ -143,8 +152,7 @@ namespace ToruVox.Client.Render
                 RenderingServer.MeshClear(meshRid);
                 RenderingServer.MeshAddSurfaceFromArrays(meshRid, RenderingServer.PrimitiveType.Triangles, opaqueBuffers.ToGodotMeshArrays());
                 RenderingServer.MeshSurfaceSetMaterial(meshRid, 0, _opaqueMaterial.GetRid());
-                
-                // Добавляем вторую поверхность для неполных блоков, если они есть
+
                 int surfaceIdx = 1;
                 if (nonFullBuffers != null && !nonFullBuffers.IsEmpty)
                 {
@@ -152,14 +160,13 @@ namespace ToruVox.Client.Render
                     RenderingServer.MeshSurfaceSetMaterial(meshRid, surfaceIdx, _opaqueMaterial.GetRid());
                     surfaceIdx++;
                 }
-                
-                // Добавляем третью поверхность для воды, если она есть
+
                 if (waterBuffers != null && !waterBuffers.IsEmpty)
                 {
                     RenderingServer.MeshAddSurfaceFromArrays(meshRid, RenderingServer.PrimitiveType.Triangles, waterBuffers.ToGodotMeshArrays());
                     RenderingServer.MeshSurfaceSetMaterial(meshRid, surfaceIdx, _waterMaterial.GetRid());
                 }
-                
+
                 RenderingServer.MeshSetCustomAabb(meshRid, new Aabb(Vector3.Zero, new Vector3(16f, 16f, 16f)));
 
                 Vector3 position = cameraRoot.ChunkOriginToRenderPos(coord);
@@ -168,7 +175,6 @@ namespace ToruVox.Client.Render
 
                 _activeChunks[coord] = entry;
             }
-            // Если опак-буферы пустые, но есть неполные буферы, то создаем только их
             else if (nonFullBuffers != null && !nonFullBuffers.IsEmpty)
             {
                 PoolEntry entry = _pool.Count > 0 ? _pool.Pop() : new PoolEntry();
@@ -198,7 +204,6 @@ namespace ToruVox.Client.Render
 
                 _activeChunks[coord] = entry;
             }
-            // Если опак-буферы и неполные буферы пустые, но есть буферы воды, то создаем только их
             else if (waterBuffers != null && !waterBuffers.IsEmpty)
             {
                 PoolEntry entry = _pool.Count > 0 ? _pool.Pop() : new PoolEntry();
@@ -270,6 +275,14 @@ namespace ToruVox.Client.Render
         {
             RenderingServer.MaterialSetParam(_opaqueMaterial.GetRid(), "uFogColor", new Vector3(fogColor.R, fogColor.G, fogColor.B));
             RenderingServer.MaterialSetParam(_waterMaterial.GetRid(), "uFogColor", new Vector3(fogColor.R, fogColor.G, fogColor.B));
+        }
+
+        public void SetFogRange(float nearBlocks, float farBlocks)
+        {
+            RenderingServer.MaterialSetParam(_opaqueMaterial.GetRid(), "uFogNear", nearBlocks);
+            RenderingServer.MaterialSetParam(_opaqueMaterial.GetRid(), "uFogFar", farBlocks);
+            RenderingServer.MaterialSetParam(_waterMaterial.GetRid(), "uFogNear", nearBlocks);
+            RenderingServer.MaterialSetParam(_waterMaterial.GetRid(), "uFogFar", farBlocks);
         }
 
         public void Dispose()
